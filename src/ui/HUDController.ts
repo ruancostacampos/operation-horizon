@@ -29,6 +29,8 @@ export class HUDController {
   private readonly alertSecondaryEl: HTMLElement;
   private readonly statusBannerEl: HTMLElement;
   private readonly pitchLadderEl: HTMLElement;
+  private readonly missileSeekerEl: HTMLElement;
+  private readonly gunPipperEl: HTMLElement;
   private readonly lockCircleEl: HTMLElement;
   private readonly mslNameEl: HTMLElement;
   private readonly mslCountEl: HTMLElement;
@@ -51,6 +53,10 @@ export class HUDController {
   private destroyedTimeout: number | null = null;
   private swayX = 0;
   private swayY = 0;
+  private seekerX = window.innerWidth / 2;
+  private seekerY = window.innerHeight / 2;
+  private seekerInitialized = false;
+  private readonly leadPosVec = new THREE.Vector3();
 
   constructor() {
     this.hudLayer = this.mustGet('hud-layer');
@@ -70,6 +76,8 @@ export class HUDController {
     this.alertSecondaryEl = this.mustGet('hud-alert-secondary');
     this.statusBannerEl = this.mustGet('hud-status-banner');
     this.pitchLadderEl = this.mustGet('pitch-ladder');
+    this.missileSeekerEl = this.mustGet('hud-missile-seeker');
+    this.gunPipperEl = this.mustGet('hud-gun-pipper');
     this.lockCircleEl = this.mustGet('lock-circle');
     this.mslNameEl = this.mustGet('hud-msl-name');
     this.mslCountEl = this.mustGet('hud-msl-count');
@@ -205,9 +213,9 @@ export class HUDController {
     this.altitudeEl.textContent = String(tel.altitudeFt);
     const dmgPct = Math.round(((player.maxHp - player.hp) / player.maxHp) * 100);
     this.hpPctEl.textContent = `${dmgPct}%`;
-    const dmgColor = dmgPct >= 75 ? '#FF5478' : dmgPct >= 45 ? '#F3C66A' : dmgPct >= 20 ? '#8AFF96' : '#4DF55E';
+    const dmgColor = dmgPct >= 75 ? '#FF4252' : dmgPct >= 45 ? '#F3C66A' : '#98FFA8';
     this.planeSilhouetteEl.style.stroke = dmgColor;
-    this.planeSilhouetteEl.style.fill = `${dmgColor}24`;
+    this.planeSilhouetteEl.style.fill = dmgPct >= 45 ? `${dmgColor}28` : 'rgba(120, 255, 145, 0.16)';
 
     // Pitch ladder rotation around reticle center & vertical pitch translation
     const offsetY = tel.pitchDeg * 4.5;
@@ -316,11 +324,104 @@ export class HUDController {
     this.objAirEl.textContent = `AIR ${String(stats.remainingAir).padStart(2, '0')}`;
     this.objTgtEl.textContent = `TGT ${String(stats.remainingGround).padStart(2, '0')}`;
 
-    // 2D Projected Markers
+    // 2D Projected Markers + Dynamic AC7 Missile Seeker & Gun Lead Pipper
     this.updateMarkers(player, camera, enemies, weapons);
+    this.updateMissileSeekerAndGunPipper(player, camera, weapons);
 
     // Circular Radar
     this.drawRadar(player, enemies, weapons);
+  }
+
+  /**
+   * Ace Combat 7 dual-reticle logic:
+   * - Center -o- stays fixed on the aircraft nose / gun boresight.
+   * - Circular missile seeker smoothly glides from center onto the selected target
+   *   when inside missile acquisition cone & range (and sweeps smoothly between targets
+   *   when cycling with R / Tab), turning red + SHOOT when locked.
+   * - Ballistic Gun Lead Pipper appears ahead of the target when inside gun range (<= 1250m).
+   */
+  private updateMissileSeekerAndGunPipper(
+    player: PlayerJet,
+    camera: THREE.PerspectiveCamera,
+    weapons: WeaponSystem
+  ): void {
+    const width = window.innerWidth;
+    const height = window.innerHeight;
+    const centerX = width / 2;
+    const centerY = height / 2;
+
+    if (!this.seekerInitialized) {
+      this.seekerX = centerX;
+      this.seekerY = centerY;
+      this.seekerInitialized = true;
+    }
+
+    let destX = centerX;
+    let destY = centerY;
+    let isTracking = false;
+    let isLockedOnPrimary = false;
+
+    const tgt = weapons.selectedTarget;
+    if (tgt && tgt.isAlive) {
+      const inCone = weapons.isInSeekerAcquisitionCone(player, tgt);
+      const locked = weapons.lockedTargets.includes(tgt);
+
+      if (inCone || locked) {
+        this.projVec.copy(tgt.position);
+        if (tgt.category === 'ground') {
+          this.projVec.y += 6.0;
+        }
+        this.projVec.project(camera);
+        const isBehind = this.projVec.z > 1;
+        const sx = (this.projVec.x * 0.5 + 0.5) * width;
+        const sy = (-this.projVec.y * 0.5 + 0.5) * height;
+        const onScreen = !isBehind && sx >= 24 && sx <= width - 24 && sy >= 24 && sy <= height - 24;
+
+        if (onScreen) {
+          destX = sx;
+          destY = sy;
+          isTracking = true;
+          isLockedOnPrimary = locked;
+        }
+      }
+
+      // Ballistic Gun Lead Pipper when inside machine-gun range (<= 1250m)
+      const dist = player.position.distanceTo(tgt.position);
+      if (dist <= 1250 && dist > 20) {
+        const bulletSpeed = player.speed + 680;
+        const timeToHit = dist / bulletSpeed;
+        this.leadPosVec.copy(tgt.position);
+        if (tgt.category === 'ground') {
+          this.leadPosVec.y += 6.0;
+        } else {
+          this.leadPosVec.addScaledVector(tgt.velocity, timeToHit);
+        }
+        this.leadPosVec.project(camera);
+        const leadBehind = this.leadPosVec.z > 1;
+        const lx = (this.leadPosVec.x * 0.5 + 0.5) * width;
+        const ly = (-this.leadPosVec.y * 0.5 + 0.5) * height;
+        const leadVisible = !leadBehind && lx >= 24 && lx <= width - 24 && ly >= 24 && ly <= height - 24;
+        if (leadVisible) {
+          this.gunPipperEl.classList.remove('hidden');
+          this.gunPipperEl.style.transform = `translate3d(${lx.toFixed(1)}px, ${ly.toFixed(1)}px, 0)`;
+        } else {
+          this.gunPipperEl.classList.add('hidden');
+        }
+      } else {
+        this.gunPipperEl.classList.add('hidden');
+      }
+    } else {
+      this.gunPipperEl.classList.add('hidden');
+    }
+
+    // Smooth organic AC7 glide (faster snap when locked, silky sweep when acquiring or switching targets)
+    const glideAlpha = isLockedOnPrimary ? 0.24 : isTracking ? 0.16 : 0.14;
+    this.seekerX = THREE.MathUtils.lerp(this.seekerX, destX, glideAlpha);
+    this.seekerY = THREE.MathUtils.lerp(this.seekerY, destY, glideAlpha);
+
+    this.missileSeekerEl.style.transform = `translate3d(${this.seekerX.toFixed(1)}px, ${this.seekerY.toFixed(1)}px, 0)`;
+    this.missileSeekerEl.classList.toggle('tracking', isTracking && !isLockedOnPrimary);
+    this.missileSeekerEl.classList.toggle('locked', isLockedOnPrimary);
   }
 
   private updateMarkers(

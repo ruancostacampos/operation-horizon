@@ -7,7 +7,7 @@
     <link rel="preconnect" href="https://fonts.googleapis.com" />
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
     <link
-      href="https://fonts.googleapis.com/css2?family=Oxanium:wght@500;600;700&family=Rajdhani:wght@500;600;700&family=Share+Tech+Mono&display=swap"
+      href="https://fonts.googleapis.com/css2?family=Exo+2:wght@500;600&family=Oxanium:wght@500;600;700&family=Rajdhani:wght@500;600;700&family=Share+Tech+Mono&display=swap"
       rel="stylesheet"
     />
   </head>
@@ -54,54 +54,22 @@
       <!-- Banner Luminoso DESTROYED -->
       <div id="hud-destroyed-flash" class="hidden">DESTROYED</div>
 
-      <!-- 3. Targeting Reticle SVG & Pitch Ladder (Centro Óptico) -->
+      <!-- 3. Fixed Center Gun / Nose Boresight (-o-) -->
       <div id="hud-center">
         <div id="pitch-ladder-mask">
           <div id="pitch-ladder"></div>
         </div>
 
         <svg id="hud-reticle-svg" class="ac7-reticle-svg" viewBox="0 0 220 220" width="220" height="220">
-          <defs>
-            <filter id="ac7-svg-glow" x="-30%" y="-30%" width="160%" height="160%">
-              <feGaussianBlur stdDeviation="1.6" result="blur" />
-              <feMerge>
-                <feMergeNode in="blur" />
-                <feMergeNode in="SourceGraphic" />
-              </feMerge>
-            </filter>
-          </defs>
-
-          <!-- Anel Externo Segmentado + Marcas Cardeais e Diagonais -->
-          <g class="reticle-outer" filter="url(#ac7-svg-glow)">
-            <circle cx="110" cy="110" r="76" fill="none" stroke-width="1" stroke-dasharray="28 14" opacity="0.58" />
-            <line x1="110" y1="24" x2="110" y2="35" stroke-width="1" />
-            <line x1="110" y1="185" x2="110" y2="196" stroke-width="1" />
-            <line x1="24" y1="110" x2="35" y2="110" stroke-width="1" />
-            <line x1="185" y1="110" x2="196" y2="110" stroke-width="1" />
-            <line x1="52" y1="52" x2="59" y2="59" stroke-width="1" opacity="0.65" />
-            <line x1="168" y1="52" x2="161" y2="59" stroke-width="1" opacity="0.65" />
-            <line x1="52" y1="168" x2="59" y2="161" stroke-width="1" opacity="0.65" />
-            <line x1="168" y1="168" x2="161" y2="161" stroke-width="1" opacity="0.65" />
-          </g>
-
-          <!-- Anel Interno de Travamento (fecha e gira em --ac-red ao travar) -->
-          <g id="lock-circle" class="reticle-lock-ring" filter="url(#ac7-svg-glow)">
-            <circle cx="110" cy="110" r="56" fill="none" stroke-width="1.1" stroke-dasharray="16 10" />
-            <polygon points="110,48 113,54 107,54" />
-            <polygon points="110,172 113,166 107,166" />
-          </g>
-
-          <!-- Flight Path Vector (-o-) Vetorial Central -->
-          <g class="reticle-fpv" filter="url(#ac7-svg-glow)">
-            <circle cx="110" cy="110" r="5.5" fill="none" stroke-width="1.1" />
-            <line x1="110" y1="97" x2="110" y2="104.5" stroke-width="1.1" />
-            <line x1="89" y1="110" x2="104.5" y2="110" stroke-width="1.1" />
-            <line x1="115.5" y1="110" x2="131" y2="110" stroke-width="1.1" />
-            <circle cx="110" cy="110" r="1.2" />
+          <!-- Flight Path / Gun Boresight (-o-) Fixo no Centro -->
+          <g class="reticle-fpv">
+            <circle cx="110" cy="110" r="6" fill="none" stroke-width="1.35" />
+            <line x1="110" y1="95" x2="110" y2="104" stroke-width="1.35" />
+            <line x1="88" y1="110" x2="104" y2="110" stroke-width="1.35" />
+            <line x1="116" y1="110" x2="132" y2="110" stroke-width="1.35" />
+            <circle cx="110" cy="110" r="1.3" />
           </g>
         </svg>
-
-        <div id="hud-shoot-badge" class="hidden">SHOOT</div>
       </div>
 
       <!-- 4. Speed Indicator (Esquerda do Centro — Régua + Pentágono Vetorial) -->
@@ -208,8 +176,29 @@
       <div id="hud-kill-feed"></div>
       </div>
 
-      <!-- 9. Target Identification (Marcadores Projetados 3D -> 2D) -->
-      <div id="hud-markers-layer"></div>
+      <!-- 9. Target Identification + Dynamic AC7 Missile Seeker & Gun Lead Pipper (3D -> 2D) -->
+      <div id="hud-markers-layer">
+        <!-- Retículo móvel do míssil (desliza do centro até o alvo dentro do cone/alcance) -->
+        <div id="hud-missile-seeker" class="ac7-missile-seeker">
+          <svg id="lock-circle" class="seeker-svg" viewBox="0 0 88 88" width="88" height="88">
+            <circle class="seeker-ring-outer" cx="44" cy="44" r="34" fill="none" stroke-width="1.4" stroke-dasharray="20 9" />
+            <circle class="seeker-ring-inner" cx="44" cy="44" r="24" fill="none" stroke-width="1.1" opacity="0.7" />
+            <line x1="44" y1="4" x2="44" y2="12" stroke-width="1.4" />
+            <line x1="44" y1="76" x2="44" y2="84" stroke-width="1.4" />
+            <line x1="4" y1="44" x2="12" y2="44" stroke-width="1.4" />
+            <line x1="76" y1="44" x2="84" y2="44" stroke-width="1.4" />
+          </svg>
+          <div id="hud-shoot-badge" class="hidden">SHOOT</div>
+        </div>
+
+        <!-- Gun Lead Pipper (aparece à frente do alvo quando dentro do alcance da metralhadora) -->
+        <div id="hud-gun-pipper" class="ac7-gun-pipper hidden">
+          <svg viewBox="0 0 36 36" width="36" height="36">
+            <circle cx="18" cy="18" r="12" fill="none" stroke-width="1.2" stroke-dasharray="5 4" />
+            <circle cx="18" cy="18" r="1.8" />
+          </svg>
+        </div>
+      </div>
     </div>
 
     <!-- Camada Cinemática de Vitória (Ace Combat style) -->

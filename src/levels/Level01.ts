@@ -99,13 +99,17 @@ export class Level01 {
     // 6. Realistic Multi-Tier Pine Trees, Leafy Shrubs & Namaqualand Boulders outside the base perimeter
     levelGroup.add(createInstancedRocksAndFoliage(sampleTerrainY, envTex));
 
-    // Spawn 4 Enemy Aircraft patrolling & hunting using the uploaded GLB aircraft models
+    // Spawn 4 Enemy Aircraft patrolling & hunting with authentic AC7 aircraft designations
     const enemyJets: EnemyJet[] = [];
+    const enemyNames =
+      enemyModelKey === 'soviet_plane'
+        ? ['YAK-3', 'YAK-3', 'YAK-3M', 'YAK-3 PYRO']
+        : ['A-26B', 'A-26B', 'A-26C', 'A-26B REAPER'];
     const patrolConfigs = [
-      { name: 'BANDIT-1', center: new THREE.Vector3(-420, 0, 420), radius: 520, alt: 460, angle: 0.3 },
-      { name: 'BANDIT-2', center: new THREE.Vector3(480, 0, 580), radius: 560, alt: 540, angle: 2.0 },
-      { name: 'BANDIT-3', center: new THREE.Vector3(0, 0, 1050), radius: 640, alt: 620, angle: 3.9 },
-      { name: 'BANDIT-4', center: new THREE.Vector3(-120, 0, 180), radius: 440, alt: 400, angle: 5.1 },
+      { name: enemyNames[0], center: new THREE.Vector3(-420, 0, 420), radius: 520, alt: 460, angle: 0.3 },
+      { name: enemyNames[1], center: new THREE.Vector3(480, 0, 580), radius: 560, alt: 540, angle: 2.0 },
+      { name: enemyNames[2], center: new THREE.Vector3(0, 0, 1050), radius: 640, alt: 620, angle: 3.9 },
+      { name: enemyNames[3], center: new THREE.Vector3(-120, 0, 180), radius: 440, alt: 400, angle: 5.1 },
     ];
 
     for (const cfg of patrolConfigs) {

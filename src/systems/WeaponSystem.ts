@@ -49,6 +49,22 @@ export class WeaponSystem {
 
   private readonly lockMaxRange = 2500;
   private readonly lockCosThreshold = Math.cos(THREE.MathUtils.degToRad(20));
+  private readonly seekerAcquireRange = 2850;
+  private readonly seekerAcquireCos = Math.cos(THREE.MathUtils.degToRad(32));
+
+  /**
+   * Returns true when a target is within the missile seeker's wider acquisition cone
+   * (just before or during lock-on), triggering the AC7 moving seeker reticle to glide onto it.
+   */
+  public isInSeekerAcquisitionCone(player: PlayerJet, target: Entity): boolean {
+    if (!target.isAlive) return false;
+    player.getForward(this.forwardVec);
+    this.toTargetVec.subVectors(target.position, player.position);
+    const dist = this.toTargetVec.length();
+    if (dist > this.seekerAcquireRange || dist <= 1) return false;
+    this.toTargetVec.divideScalar(dist);
+    return this.forwardVec.dot(this.toTargetVec) >= this.seekerAcquireCos;
+  }
 
   constructor(scene: THREE.Scene, audio: AudioManager, particles: ParticleSystem, assets: AssetManager) {
     this.scene = scene;

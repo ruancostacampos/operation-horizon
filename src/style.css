@@ -91,29 +91,46 @@ body {
   z-index: 10;
   perspective: 1400px;
   mix-blend-mode: normal;
-  /* Crisp AC7 Mint-Phosphor Green In-Flight HUD Palette (high legibility over bright clouds) */
-  --ac-cyan: #58FF7A;
-  --ac-blue: #98FFAC;
-  --ac-white: #D8FFE0;
-  --ac-green: #48FF76;
+  /* Crisp AC7 3rd-Person HUD Typography & Mint-Green Stroke-Fill Palette */
+  --font-title: 'Exo 2', 'ACES07', sans-serif;
+  --font-num: 'Exo 2', 'ACES07', sans-serif;
+  --font-tech: 'Exo 2', 'ACES07', sans-serif;
+  --ac-cyan: #98FFA8;
+  --ac-blue: #98FFA8;
+  --ac-white: #98FFA8;
+  --ac-green: #98FFA8;
   --ac-surface-a: rgba(6, 26, 10, 0.42);
   --ac-surface-b: rgba(12, 46, 18, 0.2);
-  --ac-line-strong: rgba(88, 255, 122, 0.88);
-  --ac-line-soft: rgba(88, 255, 122, 0.38);
-  --glow-cyan:
-    -1px -1px 0 #021206,
-    1px -1px 0 #021206,
-    -1px 1px 0 #021206,
-    1px 1px 0 #021206,
-    0 0 6px #48FF76;
-  --glow-white:
-    -1px -1px 0 #021206,
-    1px -1px 0 #021206,
-    -1px 1px 0 #021206,
-    1px 1px 0 #021206,
-    0 0 6px #48FF76;
-  color: var(--ac-white);
+  --ac-line-strong: rgba(152, 255, 168, 0.88);
+  --ac-line-soft: rgba(152, 255, 168, 0.38);
+  --glow-cyan: none;
+  --glow-white: none;
+  --glow-amber: none;
+  --glow-red: none;
+  color: #98FFA8;
   animation: hud-boot 0.45s ease-out;
+}
+
+/* Unified crisp stroke-fill rendering for all HUD texts (zero blurry duplicate text-shadows) */
+#hud-layer .ac-key,
+#hud-layer .ac-val,
+#hud-layer .ac-target-readout,
+#hud-layer .ac-sub-obj,
+#hud-layer .ac-heading-readout,
+#hud-layer .ac-gauge-label,
+#hud-layer .ac7-pentagon-wrap,
+#hud-layer .ac7-wpn-name,
+#hud-layer .ac7-wpn-val,
+#hud-layer .ac7-target-footer,
+#hud-layer .kill-feed-item,
+#hud-layer #hud-status-banner,
+#hud-layer .marker-label,
+#hud-layer .marker-dist {
+  color: #98FFA8;
+  paint-order: stroke fill;
+  -webkit-text-stroke: 2.4px rgba(6, 24, 10, 0.88);
+  text-shadow: none;
+  filter: drop-shadow(0 0 3px rgba(60, 255, 95, 0.65));
 }
 
 #hud-visor-rig {
@@ -358,12 +375,8 @@ body {
 }
 
 #pitch-ladder-mask {
-  position: relative;
-  width: 380px;
-  height: 310px;
-  overflow: hidden;
-  mask-image: radial-gradient(ellipse 68% 64% at 50% 50%, black 56%, transparent 100%);
-  -webkit-mask-image: radial-gradient(ellipse 68% 64% at 50% 50%, black 56%, transparent 100%);
+  /* Hidden in 3rd-person external chase camera for clean AC7 center view */
+  display: none;
 }
 
 #pitch-ladder {
@@ -427,42 +440,91 @@ body {
   position: absolute;
   pointer-events: none;
   overflow: visible;
+  filter: drop-shadow(0 0 1px #041408) drop-shadow(0 0 3px rgba(60, 255, 95, 0.55));
 }
 
-.reticle-outer,
 .reticle-fpv {
-  stroke: var(--ac-cyan);
-  fill: var(--ac-cyan);
-  opacity: 0.72;
+  stroke: #98FFA8;
+  fill: #98FFA8;
+  opacity: 0.94;
 }
 
-.reticle-lock-ring {
-  stroke: var(--ac-cyan);
-  fill: var(--ac-cyan);
-  opacity: 0.58;
-  transform-origin: 110px 110px;
-  transition: stroke 0.16s, fill 0.16s, transform 0.2s ease-out, opacity 0.16s;
+/* Dynamic AC7 Moving Missile Seeker Reticle (glides from center -o- onto targets in range/cone) */
+.ac7-missile-seeker {
+  position: absolute;
+  top: 0;
+  left: 0;
+  width: 0;
+  height: 0;
+  pointer-events: none;
+  will-change: transform;
 }
 
-.reticle-lock-ring.locked {
-  stroke: var(--ac-red);
-  fill: var(--ac-red);
-  opacity: 0.96;
-  transform: scale(0.84) rotate(45deg);
+.ac7-missile-seeker .seeker-svg {
+  position: absolute;
+  left: 0;
+  top: 0;
+  transform: translate(-50%, -50%) scale(0.92);
+  stroke: #98FFA8;
+  fill: #98FFA8;
+  opacity: 0.42;
+  filter: drop-shadow(0 0 1px #041408) drop-shadow(0 0 3px rgba(60, 255, 95, 0.55));
+  transition: stroke 0.14s, fill 0.14s, opacity 0.18s, transform 0.18s ease-out;
+}
+
+.ac7-missile-seeker.tracking .seeker-svg {
+  opacity: 0.88;
+  transform: translate(-50%, -50%) scale(0.76);
+}
+
+.ac7-missile-seeker.locked .seeker-svg {
+  stroke: #FF3B4E;
+  fill: #FF3B4E;
+  opacity: 0.98;
+  transform: translate(-50%, -50%) scale(0.64) rotate(45deg);
+  filter: drop-shadow(0 0 1px #180205) drop-shadow(0 0 5px rgba(255, 59, 78, 0.85));
 }
 
 #hud-shoot-badge {
   position: absolute;
-  top: calc(50% + 54px);
-  padding: 2px 14px;
-  border: 1px solid var(--ac-red);
-  background: rgba(35, 6, 16, 0.55);
-  color: var(--ac-red);
+  left: 0;
+  top: 34px;
+  transform: translateX(-50%);
+  padding: 0 6px;
+  border: none;
+  background: transparent;
+  color: #FF3B4E;
   font-family: var(--font-title);
-  font-size: 11px;
-  font-weight: 700;
-  letter-spacing: 0.28em;
-  text-shadow: var(--glow-red);
+  font-size: 13px;
+  font-weight: 600;
+  letter-spacing: 0.22em;
+  white-space: nowrap;
+  paint-order: stroke fill;
+  -webkit-text-stroke: 2.4px rgba(24, 3, 6, 0.92);
+  text-shadow: none;
+  filter: drop-shadow(0 0 4px rgba(255, 59, 78, 0.78));
+}
+
+/* Ballistic Gun Lead Pipper (appears ahead of moving target inside machine-gun range) */
+.ac7-gun-pipper {
+  position: absolute;
+  top: 0;
+  left: 0;
+  width: 0;
+  height: 0;
+  pointer-events: none;
+  will-change: transform;
+}
+
+.ac7-gun-pipper svg {
+  position: absolute;
+  left: 0;
+  top: 0;
+  transform: translate(-50%, -50%);
+  stroke: #98FFA8;
+  fill: #98FFA8;
+  opacity: 0.86;
+  filter: drop-shadow(0 0 1px #041408) drop-shadow(0 0 3px rgba(60, 255, 95, 0.65));
 }
 
 /* 4 & 5. Speed & Altitude Indicators (Proporção Compacta AC7 flanqueando a aeronave) */
@@ -546,8 +608,9 @@ body {
   width: 100%;
   height: 100%;
   fill: transparent;
-  stroke: var(--ac-cyan);
-  stroke-width: 1.35;
+  stroke: #98FFA8;
+  stroke-width: 1.3;
+  filter: drop-shadow(0 0 1px #041408) drop-shadow(0 0 3px rgba(60, 255, 95, 0.55));
 }
 
 #hud-speed.stalling {
@@ -564,14 +627,12 @@ body {
   padding: 2px 12px;
   border: none;
   background: transparent;
-  color: #FF3B4E;
+  color: #FF4252;
   text-align: center;
-  text-shadow:
-    -1px -1px 0 #180205,
-    1px -1px 0 #180205,
-    -1px 1px 0 #180205,
-    1px 1px 0 #180205,
-    0 0 8px rgba(255, 59, 78, 0.85);
+  paint-order: stroke fill;
+  -webkit-text-stroke: 2.4px rgba(24, 3, 6, 0.9);
+  text-shadow: none;
+  filter: drop-shadow(0 0 4px rgba(255, 52, 72, 0.72));
   animation: blink-alert 0.38s infinite alternate;
 }
 
@@ -579,25 +640,22 @@ body {
   border: none;
   background: transparent;
   color: #FFD166;
-  text-shadow:
-    -1px -1px 0 #181002,
-    1px -1px 0 #181002,
-    -1px 1px 0 #181002,
-    1px 1px 0 #181002,
-    0 0 8px rgba(255, 209, 102, 0.78);
+  -webkit-text-stroke: 2.4px rgba(24, 16, 2, 0.9);
+  filter: drop-shadow(0 0 4px rgba(255, 209, 102, 0.7));
 }
 
 .warning-title {
   font-family: var(--font-title);
   font-size: 19px;
   font-weight: 600;
-  letter-spacing: 0.18em;
+  letter-spacing: 0.16em;
 }
 
 .warning-sub {
   font-family: var(--font-tech);
   font-size: 12px;
-  letter-spacing: 0.14em;
+  font-weight: 500;
+  letter-spacing: 0.12em;
   color: #FFD6DA;
   margin-top: 3px;
 }
@@ -709,22 +767,24 @@ body {
 }
 
 .ac7-plane-svg {
-  fill: rgba(77, 245, 94, 0.16);
-  stroke: var(--ac-green);
-  stroke-width: 1.5;
+  fill: rgba(120, 255, 145, 0.16);
+  stroke: #98FFA8;
+  stroke-width: 1.4;
+  filter: drop-shadow(0 0 1px #041408) drop-shadow(0 0 4px rgba(60, 255, 95, 0.65));
   transition: stroke 0.2s, fill 0.2s;
 }
 
 .ac7-msl-svg {
-  fill: rgba(45, 90, 52, 0.22);
-  stroke: rgba(94, 255, 110, 0.35);
-  stroke-width: 1.2;
+  fill: rgba(120, 255, 145, 0.06);
+  stroke: rgba(152, 255, 168, 0.35);
+  stroke-width: 1.3;
 }
 
 .ac7-msl-svg.ready {
-  fill: var(--ac-cyan);
-  stroke: var(--ac-white);
-  filter: drop-shadow(0 0 4px rgba(94, 255, 110, 0.72));
+  fill: rgba(120, 255, 145, 0.16);
+  stroke: #98FFA8;
+  stroke-width: 1.4;
+  filter: drop-shadow(0 0 1px #041408) drop-shadow(0 0 4px rgba(60, 255, 95, 0.65));
 }
 
 .ac7-target-footer {
@@ -780,7 +840,13 @@ body {
 
 .hud-marker.selected {
   color: var(--ac-amber);
-  text-shadow: var(--glow-amber);
+}
+
+#hud-layer .hud-marker.selected .marker-label,
+#hud-layer .hud-marker.selected .marker-dist {
+  color: var(--ac-amber);
+  -webkit-text-stroke: 2.2px rgba(24, 16, 2, 0.9);
+  filter: drop-shadow(0 0 3px rgba(243, 198, 106, 0.72));
 }
 
 .hud-marker.selected .marker-shape {
@@ -790,7 +856,14 @@ body {
 
 .hud-marker.locked {
   color: var(--ac-red);
-  text-shadow: var(--glow-red);
+}
+
+#hud-layer .hud-marker.locked .marker-label,
+#hud-layer .hud-marker.locked .marker-dist,
+#hud-layer .ac-target-readout.locked {
+  color: #FF4252;
+  -webkit-text-stroke: 2.2px rgba(24, 3, 6, 0.92);
+  filter: drop-shadow(0 0 4px rgba(255, 66, 82, 0.78));
 }
 
 .hud-marker.locked .marker-shape {
