@@ -1,0 +1,8 @@
+Model Information:
+* title:	IRIS-T SLM SAM – Bundeswehr (WARNO mod)
+* source:	https://sketchfab.com/3d-models/iris-t-slm-sam-bundeswehr-warno-mod-0c304c4c15414e5db7b2a2b4179300eb
+* author:	rran81 (https://sketchfab.com/rran81)
+
+Model License:
+* license type:	SKETCHFAB Standard (https://sketchfab.com/licenses)
+* requirements:	Under basic restrictions, use worldwide, on all types of media, commercially or not, and in all types of derivative works

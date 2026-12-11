@@ -204,12 +204,12 @@ export class PlayerJet extends Entity {
     scene.remove(this.leftTrailLine, this.rightTrailLine);
   }
 
-  public reset(position: THREE.Vector3): void {
+  public reset(position: THREE.Vector3, yawRad = 0, initialThrottle = 0.55): void {
     this.mesh.position.copy(position);
-    this.mesh.quaternion.identity();
+    this.mesh.quaternion.setFromAxisAngle(LOCAL_Y, yawRad);
     this.hp = this.maxHp;
     this.isAlive = true;
-    this.throttle = 0.55;
+    this.throttle = initialThrottle;
     this.speed = THREE.MathUtils.lerp(this.minSpeed, this.maxSpeed, this.throttle);
     this.isStalling = false;
     this.stallSinkVel = 0;

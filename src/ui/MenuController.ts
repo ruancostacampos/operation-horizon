@@ -1,5 +1,5 @@
 import type { AircraftModelKey } from '../core/AssetManager';
-import type { MissionState, MissionStats } from '../systems/MissionManager';
+import type { MissionId, MissionState, MissionStats } from '../systems/MissionManager';
 import type { MissileLoadoutKey } from '../systems/WeaponSystem';
 
 export interface MenuCallbacks {
@@ -8,6 +8,7 @@ export interface MenuCallbacks {
   onRestart: () => void;
   onSelectAircraft: (aircraft: AircraftModelKey) => void;
   onSelectLoadout: (loadout: MissileLoadoutKey) => void;
+  onSelectMission?: (missionId: MissionId) => void;
   onSecretUnlock?: () => void;
   onMusicVolumeChange?: (vol: number) => void;
   onMusicMuteToggle?: () => boolean;
@@ -16,9 +17,12 @@ export interface MenuCallbacks {
   onMenuBack?: () => void;
   onMenuLaunch?: () => void;
   onMenuLocked?: () => void;
+  onMenuTelemetry?: () => void;
+  onToggleMouseSteer?: () => boolean;
+  onToggleFullscreen?: () => void;
 }
 
-type StandbySubmenu = 'root' | 'aircraft' | 'weapon';
+type StandbySubmenu = 'root' | 'mission' | 'aircraft' | 'weapon' | 'controls';
 
 export class MenuController {
   private readonly overlay: HTMLElement;
@@ -31,10 +35,19 @@ export class MenuController {
   private readonly debriefStats: HTMLElement;
 
   private readonly startBtn: HTMLButtonElement;
+  private readonly openMissionBtn: HTMLButtonElement;
   private readonly openAircraftBtn: HTMLButtonElement;
   private readonly openWeaponBtn: HTMLButtonElement;
+  private readonly openControlsBtn: HTMLButtonElement;
+  private readonly backMissionBtn: HTMLButtonElement;
   private readonly backAircraftBtn: HTMLButtonElement;
   private readonly backWeaponBtn: HTMLButtonElement;
+  private readonly backControlsBtn: HTMLButtonElement;
+  private readonly mission01Btn: HTMLButtonElement;
+  private readonly mission02Btn: HTMLButtonElement;
+  private readonly missionDevBtn: HTMLButtonElement;
+  private readonly badgeMission01El: HTMLElement;
+  private readonly summaryMissionEl: HTMLElement;
   private readonly planeA26Btn: HTMLButtonElement;
   private readonly planeSovietBtn: HTMLButtonElement;
   private readonly mslButtons: Record<MissileLoadoutKey, HTMLButtonElement>;
@@ -43,8 +56,10 @@ export class MenuController {
   private readonly amberMarkerEl: HTMLElement;
   private readonly vignetteEl: HTMLElement;
   private readonly levelRootEl: HTMLElement;
+  private readonly levelMissionEl: HTMLElement;
   private readonly levelAircraftEl: HTMLElement;
   private readonly levelWeaponEl: HTMLElement;
+  private readonly levelControlsEl: HTMLElement;
   private readonly summaryAircraftEl: HTMLElement;
   private readonly summaryWeaponEl: HTMLElement;
 
@@ -66,10 +81,19 @@ export class MenuController {
   private readonly wspecHomEl: HTMLElement;
   private readonly wspecRngEl: HTMLElement;
   private readonly wspecMlkEl: HTMLElement;
+  private readonly standbyRightEl: HTMLElement;
+  private readonly aircraftSpecColEl: HTMLElement;
+  private readonly weaponSpecColEl: HTMLElement;
+  private readonly controlsSpecColEl: HTMLElement;
+  private readonly ctrlTitleEl: HTMLElement;
+  private readonly scrambleTimers = new Map<HTMLElement, number>();
+  private readonly onMenuTelemetryCb?: () => void;
 
   private readonly bgmMuteBtns: HTMLButtonElement[];
   private readonly bgmSliders: HTMLInputElement[];
   private readonly bgmLabels: HTMLElement[];
+  private readonly mouseSteerBtns: HTMLButtonElement[];
+  private readonly fullscreenBtns: HTMLButtonElement[];
 
   private secretUnlocked = false;
   private secretClickCount = 0;
@@ -80,6 +104,7 @@ export class MenuController {
   private focusIndex = 0;
   private selectedAircraft: AircraftModelKey = 'douglas_a26';
   private selectedLoadout: MissileLoadoutKey = 'MSL';
+  private selectedMission: MissionId = 'mission_01';
   private readonly onSelectLoadoutCb: (loadout: MissileLoadoutKey) => void;
 
   constructor(callbacks: MenuCallbacks) {
@@ -93,10 +118,19 @@ export class MenuController {
     this.debriefStats = this.mustGet('debrief-stats');
 
     this.startBtn = this.mustGet('btn-start') as HTMLButtonElement;
+    this.openMissionBtn = this.mustGet('btn-open-mission') as HTMLButtonElement;
     this.openAircraftBtn = this.mustGet('btn-open-aircraft') as HTMLButtonElement;
     this.openWeaponBtn = this.mustGet('btn-open-weapon') as HTMLButtonElement;
+    this.openControlsBtn = this.mustGet('btn-open-controls') as HTMLButtonElement;
+    this.backMissionBtn = this.mustGet('btn-back-mission') as HTMLButtonElement;
     this.backAircraftBtn = this.mustGet('btn-back-aircraft') as HTMLButtonElement;
     this.backWeaponBtn = this.mustGet('btn-back-weapon') as HTMLButtonElement;
+    this.backControlsBtn = this.mustGet('btn-back-controls') as HTMLButtonElement;
+    this.mission01Btn = this.mustGet('btn-mission-01') as HTMLButtonElement;
+    this.mission02Btn = this.mustGet('btn-mission-02') as HTMLButtonElement;
+    this.missionDevBtn = this.mustGet('btn-mission-dev') as HTMLButtonElement;
+    this.badgeMission01El = this.mustGet('badge-mission-01');
+    this.summaryMissionEl = this.mustGet('summary-mission');
     this.planeA26Btn = this.mustGet('btn-plane-a26') as HTMLButtonElement;
     this.planeSovietBtn = this.mustGet('btn-plane-soviet') as HTMLButtonElement;
 
@@ -104,8 +138,10 @@ export class MenuController {
     this.amberMarkerEl = this.mustGet('standby-amber-marker');
     this.vignetteEl = this.mustGet('hangar-color-vignette');
     this.levelRootEl = this.mustGet('menu-level-root');
+    this.levelMissionEl = this.mustGet('menu-level-mission');
     this.levelAircraftEl = this.mustGet('menu-level-aircraft');
     this.levelWeaponEl = this.mustGet('menu-level-weapon');
+    this.levelControlsEl = this.mustGet('menu-level-controls');
     this.summaryAircraftEl = this.mustGet('summary-aircraft');
     this.summaryWeaponEl = this.mustGet('summary-weapon');
 
@@ -127,6 +163,13 @@ export class MenuController {
     this.wspecHomEl = this.mustGet('wspec-hom');
     this.wspecRngEl = this.mustGet('wspec-rng');
     this.wspecMlkEl = this.mustGet('wspec-mlk');
+    this.standbyRightEl = this.briefingCard.querySelector('.standby-right') as HTMLElement;
+    const cols = this.standbyRightEl.querySelectorAll('.standby-spec-col');
+    this.aircraftSpecColEl = cols[0] as HTMLElement;
+    this.weaponSpecColEl = cols[1] as HTMLElement;
+    this.controlsSpecColEl = this.mustGet('standby-controls-col');
+    this.ctrlTitleEl = this.mustGet('standby-ctrl-title');
+    this.onMenuTelemetryCb = callbacks.onMenuTelemetry;
 
     this.mslButtons = {
       MSL: this.mustGet('btn-msl-std') as HTMLButtonElement,
@@ -143,6 +186,14 @@ export class MenuController {
       this.mustGet('slider-bgm-vol-pause') as HTMLInputElement,
     ];
     this.bgmLabels = [this.mustGet('label-bgm-vol'), this.mustGet('label-bgm-vol-pause')];
+    this.mouseSteerBtns = [
+      this.mustGet('btn-mouse-steer') as HTMLButtonElement,
+      this.mustGet('btn-mouse-steer-pause') as HTMLButtonElement,
+    ];
+    this.fullscreenBtns = [
+      this.mustGet('btn-fullscreen') as HTMLButtonElement,
+      this.mustGet('btn-fullscreen-pause') as HTMLButtonElement,
+    ];
 
     this.onSelectLoadoutCb = callbacks.onSelectLoadout;
 
@@ -153,6 +204,10 @@ export class MenuController {
         callbacks.onStart();
       }
     });
+    this.openMissionBtn.addEventListener('click', () => {
+      callbacks.onMenuConfirm?.();
+      this.setSubmenu('mission');
+    });
     this.openAircraftBtn.addEventListener('click', () => {
       callbacks.onMenuConfirm?.();
       this.setSubmenu('aircraft');
@@ -161,6 +216,14 @@ export class MenuController {
       callbacks.onMenuConfirm?.();
       this.setSubmenu('weapon');
     });
+    this.openControlsBtn.addEventListener('click', () => {
+      callbacks.onMenuConfirm?.();
+      this.setSubmenu('controls');
+    });
+    this.backMissionBtn.addEventListener('click', () => {
+      callbacks.onMenuBack?.();
+      this.setSubmenu('root');
+    });
     this.backAircraftBtn.addEventListener('click', () => {
       callbacks.onMenuBack?.();
       this.setSubmenu('root');
@@ -168,6 +231,30 @@ export class MenuController {
     this.backWeaponBtn.addEventListener('click', () => {
       callbacks.onMenuBack?.();
       this.setSubmenu('root');
+    });
+    this.backControlsBtn.addEventListener('click', () => {
+      callbacks.onMenuBack?.();
+      this.setSubmenu('root');
+    });
+
+    this.mission01Btn.addEventListener('click', () => {
+      callbacks.onMenuConfirm?.();
+      this.setSelectedMission('mission_01');
+      callbacks.onSelectMission?.('mission_01');
+      this.setSubmenu('aircraft');
+    });
+    this.mission02Btn.addEventListener('click', () => {
+      callbacks.onMenuLocked?.();
+    });
+    this.missionDevBtn.addEventListener('click', () => {
+      if (this.missionDevBtn.disabled) {
+        callbacks.onMenuLocked?.();
+        return;
+      }
+      callbacks.onMenuConfirm?.();
+      this.setSelectedMission('dev_sandbox');
+      callbacks.onSelectMission?.('dev_sandbox');
+      this.setSubmenu('aircraft');
     });
 
     this.mustGet('btn-resume').addEventListener('click', () => {
@@ -185,13 +272,15 @@ export class MenuController {
 
     this.planeA26Btn.addEventListener('click', () => {
       callbacks.onMenuConfirm?.();
-      this.setSelectedAircraft('douglas_a26');
+      this.setSelectedAircraft('douglas_a26', true);
       callbacks.onSelectAircraft('douglas_a26');
+      this.setSubmenu('weapon');
     });
     this.planeSovietBtn.addEventListener('click', () => {
       callbacks.onMenuConfirm?.();
-      this.setSelectedAircraft('soviet_plane');
+      this.setSelectedAircraft('soviet_plane', true);
       callbacks.onSelectAircraft('soviet_plane');
+      this.setSubmenu('weapon');
     });
 
     for (const key of ['MSL', '2AAM', '4AAM'] as MissileLoadoutKey[]) {
@@ -201,16 +290,24 @@ export class MenuController {
           return;
         }
         callbacks.onMenuConfirm?.();
-        this.setSelectedLoadout(key);
+        this.setSelectedLoadout(key, true);
         callbacks.onSelectLoadout(key);
+        this.setSubmenu('root');
       });
     }
 
     // Hover updates amber marker cleanly + plays tactile hover sound
     const allNavButtons = [
       this.startBtn,
+      this.openMissionBtn,
       this.openAircraftBtn,
       this.openWeaponBtn,
+      this.openControlsBtn,
+      this.backControlsBtn,
+      this.mission01Btn,
+      this.mission02Btn,
+      this.missionDevBtn,
+      this.backMissionBtn,
       this.planeA26Btn,
       this.planeSovietBtn,
       this.backAircraftBtn,
@@ -227,6 +324,19 @@ export class MenuController {
           this.focusIndex = idx;
           this.updateActiveFocus();
           callbacks.onMenuMove?.();
+          if (btn === this.planeA26Btn) {
+            this.setSelectedAircraft('douglas_a26', true);
+            callbacks.onSelectAircraft('douglas_a26');
+          } else if (btn === this.planeSovietBtn) {
+            this.setSelectedAircraft('soviet_plane', true);
+            callbacks.onSelectAircraft('soviet_plane');
+          } else if (btn === this.mslButtons.MSL) {
+            this.setSelectedLoadout('MSL', true);
+          } else if (btn === this.mslButtons['2AAM']) {
+            this.setSelectedLoadout('2AAM', true);
+          } else if (btn === this.mslButtons['4AAM']) {
+            this.setSelectedLoadout('4AAM', true);
+          }
         }
       });
     }
@@ -246,6 +356,25 @@ export class MenuController {
         this.syncMusicUI(vol, vol <= 0);
       });
     }
+
+    // Mouse steering & fullscreen toggles (both Hangar footer and Pause menu)
+    for (const btn of this.mouseSteerBtns) {
+      btn.addEventListener('click', () => {
+        callbacks.onMenuConfirm?.();
+        const enabled = callbacks.onToggleMouseSteer?.() ?? false;
+        this.syncSettingsUI(enabled, Boolean(document.fullscreenElement));
+      });
+    }
+    for (const btn of this.fullscreenBtns) {
+      btn.addEventListener('click', () => {
+        callbacks.onMenuConfirm?.();
+        callbacks.onToggleFullscreen?.();
+      });
+    }
+    document.addEventListener('fullscreenchange', () => {
+      const isMouseOn = this.mouseSteerBtns[0].classList.contains('active-opt');
+      this.syncSettingsUI(isMouseOn, Boolean(document.fullscreenElement));
+    });
 
     // Secret unlock #1: 5 quick clicks on "OPERATION HORIZON" title
     const secretTitle = document.getElementById('hangar-secret-title');
@@ -332,24 +461,98 @@ export class MenuController {
   }
 
   private getActiveListButtons(): HTMLButtonElement[] {
+    if (this.submenu === 'mission') {
+      const list = [this.mission01Btn, this.mission02Btn];
+      if (!this.missionDevBtn.classList.contains('hidden')) {
+        list.push(this.missionDevBtn);
+      }
+      list.push(this.backMissionBtn);
+      return list;
+    }
     if (this.submenu === 'aircraft') {
       return [this.planeA26Btn, this.planeSovietBtn, this.backAircraftBtn];
     }
     if (this.submenu === 'weapon') {
       return [this.mslButtons.MSL, this.mslButtons['2AAM'], this.mslButtons['4AAM'], this.backWeaponBtn];
     }
-    return [this.startBtn, this.openAircraftBtn, this.openWeaponBtn];
+    if (this.submenu === 'controls') {
+      return [this.backControlsBtn];
+    }
+    return [this.startBtn, this.openMissionBtn, this.openAircraftBtn, this.openWeaponBtn, this.openControlsBtn];
+  }
+
+  /**
+   * Ace Combat 7 digital telemetry scramble animation:
+   * rapidly cycles alphanumeric code glyphs and locks left-to-right into the final string.
+   */
+  private scrambleText(el: HTMLElement, finalText: string, durationMs = 300): void {
+    const prev = this.scrambleTimers.get(el);
+    if (prev !== undefined) window.clearInterval(prev);
+
+    const chars = 'ABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789/-#';
+    const totalFrames = Math.max(8, Math.round(durationMs / 24));
+    let frame = 0;
+
+    const id = window.setInterval(() => {
+      frame++;
+      const revealCount = Math.floor((frame / totalFrames) * finalText.length);
+      let out = '';
+      for (let i = 0; i < finalText.length; i++) {
+        const ch = finalText[i];
+        if (i < revealCount || ch === ' ' || ch === '[' || ch === ']' || ch === '/') {
+          out += ch;
+        } else {
+          out += chars[Math.floor(Math.random() * chars.length)];
+        }
+      }
+      el.textContent = out;
+      if (frame >= totalFrames) {
+        el.textContent = finalText;
+        window.clearInterval(id);
+        this.scrambleTimers.delete(el);
+      }
+    }, 24);
+
+    this.scrambleTimers.set(el, id);
   }
 
   private setSubmenu(next: StandbySubmenu): void {
     this.submenu = next;
     this.levelRootEl.classList.toggle('hidden', next !== 'root');
+    this.levelMissionEl.classList.toggle('hidden', next !== 'mission');
     this.levelAircraftEl.classList.toggle('hidden', next !== 'aircraft');
     this.levelWeaponEl.classList.toggle('hidden', next !== 'weapon');
+    this.levelControlsEl.classList.toggle('hidden', next !== 'controls');
 
-    this.sectionTitleEl.textContent =
-      next === 'aircraft' ? 'SELECT AIRCRAFT' : next === 'weapon' ? 'SELECT SP WEAPON' : 'STANDBY';
+    const title =
+      next === 'mission'
+        ? 'SELECT MISSION'
+        : next === 'aircraft'
+          ? 'SELECT AIRCRAFT'
+          : next === 'weapon'
+            ? 'SELECT SP WEAPON'
+            : next === 'controls'
+              ? 'CONTROLS'
+              : 'STANDBY';
+    this.scrambleText(this.sectionTitleEl, title, 220);
     this.vignetteEl.classList.toggle('submenu-focus', next !== 'root');
+
+    const showRight = next === 'aircraft' || next === 'weapon' || next === 'controls';
+    this.standbyRightEl.classList.toggle('panel-hidden', !showRight);
+    this.aircraftSpecColEl.classList.toggle('col-hidden', next !== 'aircraft');
+    this.weaponSpecColEl.classList.toggle('col-hidden', next !== 'weapon');
+    this.controlsSpecColEl.classList.toggle('col-hidden', next !== 'controls');
+
+    if (next === 'aircraft') {
+      this.setSelectedAircraft(this.selectedAircraft, true);
+    } else if (next === 'weapon') {
+      this.setSelectedLoadout(this.selectedLoadout, true);
+    } else if (next === 'controls') {
+      this.onMenuTelemetryCb?.();
+      this.scrambleText(this.ctrlTitleEl, 'FLIGHT CONTROLS', 280);
+      this.planeDescEl.textContent =
+        'Keyboard, Mouse (optional Mouse Steer toggle in footer/pause), and Gamepad are all supported during flight.';
+    }
 
     this.focusIndex = 0;
     this.updateActiveFocus();
@@ -376,7 +579,49 @@ export class MenuController {
     if (this.secretUnlocked) return;
     this.secretUnlocked = true;
     this.syncWeaponAvailability();
+
+    // Also reveal and unlock the Dev Test sandbox level
+    this.missionDevBtn.classList.remove('hidden');
+    this.missionDevBtn.classList.remove('locked');
+    this.missionDevBtn.disabled = false;
+    const devBadge = this.missionDevBtn.querySelector('.badge-locked, .badge-unlocked');
+    if (devBadge) {
+      devBadge.className = 'badge-unlocked';
+      devBadge.textContent = 'DEV MODE';
+    }
     onSecretUnlock?.();
+  }
+
+  public syncSettingsUI(mouseSteer: boolean, isFullscreen: boolean): void {
+    for (const btn of this.mouseSteerBtns) {
+      btn.textContent = mouseSteer ? 'MOUSE STEER: ON' : 'MOUSE STEER: OFF';
+      btn.classList.toggle('active-opt', mouseSteer);
+    }
+    for (const btn of this.fullscreenBtns) {
+      btn.textContent = isFullscreen ? 'FULLSCREEN: ON' : 'FULLSCREEN';
+      btn.classList.toggle('active-opt', isFullscreen);
+    }
+  }
+
+  public setSelectedMission(missionId: MissionId): void {
+    this.selectedMission = missionId;
+    this.summaryMissionEl.textContent =
+      missionId === 'mission_01' ? 'M01 FIRST LIGHT' : 'DEV TEST';
+    this.badgeMission01El.textContent = missionId === 'mission_01' ? 'SELECTED' : 'AVAILABLE';
+    const devBadge = this.missionDevBtn.querySelector('.badge-unlocked');
+    if (devBadge) {
+      devBadge.textContent = missionId === 'dev_sandbox' ? 'SELECTED' : 'DEV MODE';
+    }
+    this.planeDescEl.textContent =
+      missionId === 'mission_01'
+        ? 'M01 — Operation First Light: 3 seamless phases (Ground Strike -> Air Intercept -> TU-95 ALPHA-1). Fuel tanks trigger chain explosions!'
+        : 'DEV TEST — Open development combat sandbox with 4 enemy fighters and 6 ground targets active simultaneously.';
+  }
+
+  public refreshMissionBadges(mission01Cleared: boolean): void {
+    if (mission01Cleared && this.selectedMission !== 'mission_01') {
+      this.badgeMission01El.textContent = 'CLEARED';
+    }
   }
 
   private syncWeaponAvailability(): void {
@@ -388,7 +633,7 @@ export class MenuController {
     const badge2 = btn2.querySelector('.badge-locked, .badge-unlocked');
     if (badge2) {
       badge2.className = this.secretUnlocked ? 'badge-unlocked' : 'badge-locked';
-      badge2.textContent = this.secretUnlocked ? 'DISPONÍVEL' : 'BLOQUEADO';
+      badge2.textContent = this.secretUnlocked ? 'AVAILABLE' : 'LOCKED';
     }
 
     const btn4 = this.mslButtons['4AAM'];
@@ -399,10 +644,10 @@ export class MenuController {
     if (badge4) {
       badge4.className = canUse4 ? 'badge-unlocked' : 'badge-locked';
       badge4.textContent = !supports4AAM
-        ? 'APENAS PESADAS'
+        ? 'HEAVY ONLY'
         : this.secretUnlocked
-          ? 'DISPONÍVEL'
-          : 'BLOQUEADO';
+          ? 'AVAILABLE'
+          : 'LOCKED';
     }
 
     if (!canUse4 && this.selectedLoadout === '4AAM') {
@@ -414,30 +659,49 @@ export class MenuController {
     }
   }
 
-  public setSelectedLoadout(loadout: MissileLoadoutKey): void {
+  public setSelectedLoadout(loadout: MissileLoadoutKey, animate = false): void {
     this.selectedLoadout = loadout;
-    this.ammoSpwEl.textContent = loadout;
-    this.ammoMslEl.textContent = loadout === '4AAM' ? '40' : loadout === '2AAM' ? '32' : '24';
+    const ammoVal = loadout === '4AAM' ? '40' : loadout === '2AAM' ? '32' : '24';
     this.summaryWeaponEl.textContent =
       loadout === '4AAM' ? '4AAM (4x)' : loadout === '2AAM' ? '2AAM (2x)' : 'MSL (1x)';
 
+    const wpnTitle =
+      loadout === '4AAM'
+        ? 'AIM-120 // 4AAM'
+        : loadout === '2AAM'
+          ? 'AIM-120 // 2AAM'
+          : 'AIM-9 // MSL';
+    const wpnRole =
+      loadout === '4AAM'
+        ? '[ QUAD MULTI-LOCK AIR/GROUND ]'
+        : loadout === '2AAM'
+          ? '[ DUAL MULTI-LOCK MISSILE ]'
+          : '[ STANDARD MULTI-PURPOSE ]';
+
+    if (animate) {
+      this.onMenuTelemetryCb?.();
+      this.scrambleText(this.ammoSpwEl, loadout, 240);
+      this.scrambleText(this.ammoMslEl, ammoVal, 240);
+      this.scrambleText(this.wpnTitleEl, wpnTitle, 320);
+      this.scrambleText(this.wpnRoleEl, wpnRole, 340);
+    } else {
+      this.ammoSpwEl.textContent = loadout;
+      this.ammoMslEl.textContent = ammoVal;
+      this.wpnTitleEl.textContent = wpnTitle;
+      this.wpnRoleEl.textContent = wpnRole;
+    }
+
     if (loadout === '4AAM') {
-      this.wpnTitleEl.textContent = 'AIM-120 // 4AAM';
-      this.wpnRoleEl.textContent = '[ QUAD MULTI-LOCK AIR/GROUND ]';
       this.wspecPowEl.style.width = '88%';
       this.wspecHomEl.style.width = '92%';
       this.wspecRngEl.style.width = '94%';
       this.wspecMlkEl.style.width = '100%';
     } else if (loadout === '2AAM') {
-      this.wpnTitleEl.textContent = 'AIM-120 // 2AAM';
-      this.wpnRoleEl.textContent = '[ DUAL MULTI-LOCK MISSILE ]';
       this.wspecPowEl.style.width = '82%';
       this.wspecHomEl.style.width = '86%';
       this.wspecRngEl.style.width = '88%';
       this.wspecMlkEl.style.width = '55%';
     } else {
-      this.wpnTitleEl.textContent = 'AIM-9 // MSL';
-      this.wpnRoleEl.textContent = '[ STANDARD MULTI-PURPOSE ]';
       this.wspecPowEl.style.width = '72%';
       this.wspecHomEl.style.width = '76%';
       this.wspecRngEl.style.width = '70%';
@@ -450,7 +714,7 @@ export class MenuController {
       if (!btn.disabled) {
         const badge = btn.querySelector('.badge-unlocked');
         if (badge) {
-          badge.textContent = isSelected ? 'EQUIPADO' : 'DISPONÍVEL';
+          badge.textContent = isSelected ? 'EQUIPPED' : 'AVAILABLE';
         }
       }
     }
@@ -474,20 +738,32 @@ export class MenuController {
     this.startBtn.disabled = loading;
     const label = this.startBtn.querySelector('.standby-item-label');
     if (label) {
-      label.textContent = loading ? (progressText ?? 'CARREGANDO MODELOS 3D...') : 'SORTIE';
+      label.textContent = loading ? (progressText ?? 'LOADING 3D ASSETS...') : 'SORTIE';
     }
     this.updateActiveFocus();
   }
 
-  public setSelectedAircraft(aircraft: AircraftModelKey): void {
+  public setSelectedAircraft(aircraft: AircraftModelKey, animate = false): void {
     this.selectedAircraft = aircraft;
 
-    if (aircraft === 'douglas_a26') {
-      this.summaryAircraftEl.textContent = 'A-26 INVADER';
-      this.planeNameEl.textContent = 'DOUGLAS A-26 INVADER';
-      this.planeRoleEl.textContent = '[ ATTACK / HEAVY • SKIN:01 ]';
-      this.planeDescEl.textContent =
-        'Bombardeiro leve bimotor de ataque ao solo com blindagem reforçada e suporte para até 4 mísseis sob as asas.';
+    const isA26 = aircraft === 'douglas_a26';
+    const name = isA26 ? 'DOUGLAS A-26 INVADER' : 'SOVIET WWII FIGHTER';
+    const role = isA26 ? '[ ATTACK / HEAVY • SKIN:01 ]' : '[ AIR SUPERIORITY • SKIN:01 ]';
+    this.summaryAircraftEl.textContent = isA26 ? 'A-26 INVADER' : 'SOVIET WWII';
+    this.planeDescEl.textContent = isA26
+      ? 'Twin-engine ground-attack light bomber with reinforced armor and underwing capacity for up to 4 missiles.'
+      : 'Agile single-engine air superiority fighter built for high-G dogfights. Lightweight airframe supports up to 2 underwing missiles.';
+
+    if (animate) {
+      this.onMenuTelemetryCb?.();
+      this.scrambleText(this.planeNameEl, name, 320);
+      this.scrambleText(this.planeRoleEl, role, 340);
+    } else {
+      this.planeNameEl.textContent = name;
+      this.planeRoleEl.textContent = role;
+    }
+
+    if (isA26) {
       this.specSpdEl.style.width = '78%';
       this.specMobEl.style.width = '72%';
       this.specStbEl.style.width = '86%';
@@ -495,11 +771,6 @@ export class MenuController {
       this.specA2gEl.style.width = '92%';
       this.specArmEl.style.width = '88%';
     } else {
-      this.summaryAircraftEl.textContent = 'SOVIET WWII';
-      this.planeNameEl.textContent = 'CAÇA SOVIÉTICO WWII';
-      this.planeRoleEl.textContent = '[ AIR SUPERIORITY • SKIN:01 ]';
-      this.planeDescEl.textContent =
-        'Caça monomotor ágil para dogfights fechados e alta-G. Estrutura leve suporta até 2 mísseis sob as asas.';
       this.specSpdEl.style.width = '84%';
       this.specMobEl.style.width = '92%';
       this.specStbEl.style.width = '76%';
@@ -534,20 +805,21 @@ export class MenuController {
       this.debriefCard.classList.remove('hidden');
       const isWin = state === 'victory';
       this.debriefTag.textContent = isWin ? '[ MISSION ACCOMPLISHED ]' : '[ AIRCRAFT LOST ]';
-      this.debriefTitle.textContent = isWin ? 'VITÓRIA TÁTICA' : 'MISSÃO FRACASSADA';
+      this.debriefTitle.textContent = isWin ? 'TACTICAL VICTORY' : 'MISSION FAILED';
       this.debriefTitle.style.color = isWin ? '#D8F5FF' : '#FF5478';
       this.debriefSummary.textContent = isWin
-        ? 'Todos os caças hostis e alvos terrestres estratégicos (TGT) foram neutralizados.'
-        : 'Sua aeronave foi abatida ou colidiu com o terreno/estrutura. Reorganize a aproximação e tente novamente.';
+        ? 'All hostile aircraft and priority ground targets have been neutralized. Airspace secured.'
+        : 'Your aircraft was shot down or collided with terrain/structures. Reassess your approach and try again.';
 
       if (stats) {
         const mins = Math.floor(stats.elapsedSeconds / 60);
         const secs = Math.floor(stats.elapsedSeconds % 60);
         this.debriefStats.innerHTML = `
-          <div><span>PONTUAÇÃO</span><strong>${stats.score}</strong></div>
-          <div><span>ALVOS AÉREOS</span><strong>${stats.airKills} / 4</strong></div>
-          <div><span>ALVOS TGT</span><strong>${stats.groundKills} / 6</strong></div>
-          <div><span>TEMPO</span><strong>${String(mins).padStart(2, '0')}:${String(secs).padStart(2, '0')}</strong></div>
+          <div><span>SCORE</span><strong>${stats.score}</strong></div>
+          <div><span>AIR KILLS</span><strong>${stats.airKills}</strong></div>
+          <div><span>GROUND KILLS</span><strong>${stats.groundKills}</strong></div>
+          <div><span>LOW ALT BONUS</span><strong>+${stats.lowAltitudeBonus}</strong></div>
+          <div><span>TIME</span><strong>${String(mins).padStart(2, '0')}:${String(secs).padStart(2, '0')}</strong></div>
         `;
       }
     }

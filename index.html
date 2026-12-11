@@ -1,13 +1,13 @@
 <!DOCTYPE html>
-<html lang="pt-BR">
+<html lang="en">
   <head>
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-    <title>OPERATION HORIZON — Combate Aéreo Tático</title>
+    <title>OPERATION HORIZON — Tactical Air Combat</title>
     <link rel="preconnect" href="https://fonts.googleapis.com" />
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
     <link
-      href="https://fonts.googleapis.com/css2?family=Exo+2:wght@500;600&family=Oxanium:wght@500;600;700&family=Rajdhani:wght@500;600;700&family=Share+Tech+Mono&display=swap"
+      href="https://fonts.googleapis.com/css2?family=Chakra+Petch:wght@500;600&family=Oxanium:wght@500;600;700&family=Rajdhani:wght@500;600;700&family=Share+Tech+Mono&display=swap"
       rel="stylesheet"
     />
   </head>
@@ -120,13 +120,22 @@
       <!-- Status Banner -->
       <div id="hud-status-banner" class="hidden"></div>
 
-      <!-- 7. Tactical Radar (Inferior Esquerdo — Canvas 2D estilo AC7) -->
+      <!-- Rádio Tático Discreto (Topo Central — AWACS / Transições de Fase) -->
+      <div id="hud-radio-panel" class="hidden">
+        <div id="hud-radio-speaker" class="radio-speaker">AWACS SKYEYE</div>
+        <div id="hud-radio-text" class="radio-text">&lt;&lt; ... &gt;&gt;</div>
+      </div>
+
+      <!-- Indicador Discreto de Bônus de Voo Rasante (RALT < 80m & SPEED > 500) -->
+      <div id="hud-low-alt-badge" class="hidden">LOW ALTITUDE +10/S</div>
+
+      <!-- 7. Tactical Radar (Inferior Esquerdo — Canvas 2D 295x295 Full HD AC7) -->
       <div id="hud-radar-container" class="ac-radar-module">
         <div class="ac-radar-header">
           <span>RDR // TACTICAL</span>
           <span class="ac-radar-range">4.0KM</span>
         </div>
-        <canvas id="hud-radar" class="ac7-radar-screen" width="236" height="236"></canvas>
+        <canvas id="hud-radar" class="ac7-radar-screen" width="295" height="295"></canvas>
       </div>
 
       <!-- 8. Weapons Status (Inferior Direito — Moldura Parcial + Silhueta SVG) -->
@@ -154,17 +163,17 @@
         <div class="ac-divider"></div>
 
         <div class="ac7-aircraft-status">
-          <svg id="hud-msl-tube-1" class="ac7-msl-svg ready" viewBox="0 0 18 60" width="17" height="58">
+          <svg id="hud-msl-tube-1" class="ac7-msl-svg ready" viewBox="0 0 18 60" width="20" height="68">
             <polygon points="9,2 14,14 12,14 12,48 16,55 12,55 9,52 6,55 2,55 6,48 6,14 4,14" />
           </svg>
 
-          <svg id="hud-plane-silhouette" class="ac7-plane-svg" viewBox="0 0 80 80" width="78" height="78">
+          <svg id="hud-plane-silhouette" class="ac7-plane-svg" viewBox="0 0 80 80" width="90" height="90">
             <polygon
               points="40,4 44,18 46,30 74,46 74,52 46,44 45,60 58,69 58,74 43,69 40,75 37,69 22,74 22,69 35,60 34,44 6,52 6,46 34,30 36,18"
             />
           </svg>
 
-          <svg id="hud-msl-tube-2" class="ac7-msl-svg ready" viewBox="0 0 18 60" width="17" height="58">
+          <svg id="hud-msl-tube-2" class="ac7-msl-svg ready" viewBox="0 0 18 60" width="20" height="68">
             <polygon points="9,2 14,14 12,14 12,48 16,55 12,55 9,52 6,55 2,55 6,48 6,14 4,14" />
           </svg>
         </div>
@@ -232,10 +241,14 @@
         <div class="standby-left">
           <div id="standby-section-title" class="standby-section-title">STANDBY</div>
 
-          <!-- Nível 1: STANDBY -->
+          <!-- Level 1: STANDBY -->
           <div id="menu-level-root" class="standby-nav-list">
             <button id="btn-start" class="standby-item active" type="button" disabled>
-              <span class="standby-item-label">CARREGANDO MODELOS 3D...</span>
+              <span class="standby-item-label">LOADING 3D ASSETS...</span>
+            </button>
+            <button id="btn-open-mission" class="standby-item" type="button">
+              <span class="standby-item-label">SELECT MISSION</span>
+              <span id="summary-mission" class="standby-item-meta">M01 FIRST LIGHT</span>
             </button>
             <button id="btn-open-aircraft" class="standby-item" type="button">
               <span class="standby-item-label">SELECT AIRCRAFT</span>
@@ -245,9 +258,42 @@
               <span class="standby-item-label">SELECT SP WEAPON</span>
               <span id="summary-weapon" class="standby-item-meta">MSL (1x)</span>
             </button>
+            <button id="btn-open-controls" class="standby-item" type="button">
+              <span class="standby-item-label">CONTROLS</span>
+              <span class="standby-item-meta">KEYBINDINGS</span>
+            </button>
           </div>
 
-          <!-- Nível 2A: SELECT AIRCRAFT -->
+          <!-- Level 2C: CONTROLS -->
+          <div id="menu-level-controls" class="standby-nav-list hidden">
+            <button id="btn-back-controls" class="standby-item active standby-back" type="button">
+              <span class="standby-item-label">&larr; BACK TO STANDBY</span>
+            </button>
+          </div>
+
+          <!-- Level 2M: SELECT MISSION -->
+          <div id="menu-level-mission" class="standby-nav-list hidden">
+            <button id="btn-mission-01" class="standby-item active" type="button">
+              <span class="cat-badge fighter">M01</span>
+              <span class="standby-item-label">OPERATION FIRST LIGHT</span>
+              <span id="badge-mission-01" class="badge-unlocked">SELECTED</span>
+            </button>
+            <button id="btn-mission-02" class="standby-item locked" type="button" disabled>
+              <span class="cat-badge multirole">M02</span>
+              <span class="standby-item-label">IRON CITADEL (COMING SOON)</span>
+              <span class="badge-locked">LOCKED</span>
+            </button>
+            <button id="btn-mission-dev" class="standby-item locked hidden" type="button" disabled>
+              <span class="cat-badge attacker">DEV</span>
+              <span class="standby-item-label">DEV TEST — VALLEY SKIRMISH</span>
+              <span class="badge-locked">LOCKED</span>
+            </button>
+            <button id="btn-back-mission" class="standby-item standby-back" type="button">
+              <span class="standby-item-label">&larr; BACK TO STANDBY</span>
+            </button>
+          </div>
+
+          <!-- Level 2A: SELECT AIRCRAFT -->
           <div id="menu-level-aircraft" class="standby-nav-list hidden">
             <button id="btn-plane-a26" class="standby-item active" type="button">
               <span class="cat-badge attacker">ATT</span>
@@ -255,29 +301,29 @@
             </button>
             <button id="btn-plane-soviet" class="standby-item" type="button">
               <span class="cat-badge fighter">FTR</span>
-              <span class="standby-item-label">CAÇA SOVIÉTICO WWII</span>
+              <span class="standby-item-label">SOVIET WWII FIGHTER</span>
             </button>
             <button id="btn-back-aircraft" class="standby-item standby-back" type="button">
               <span class="standby-item-label">&larr; BACK TO STANDBY</span>
             </button>
           </div>
 
-          <!-- Nível 2B: SELECT SP WEAPON -->
+          <!-- Level 2B: SELECT SP WEAPON -->
           <div id="menu-level-weapon" class="standby-nav-list hidden">
             <button id="btn-msl-std" class="standby-item active" type="button" data-msl="MSL">
               <span class="cat-badge multirole">MSL</span>
               <span class="standby-item-label">MSL — STANDARD (1x)</span>
-              <span class="badge-unlocked">EQUIPADO</span>
+              <span class="badge-unlocked">EQUIPPED</span>
             </button>
             <button id="btn-msl-2aam" class="standby-item locked" type="button" data-msl="2AAM" disabled>
               <span class="cat-badge multirole">2AAM</span>
               <span class="standby-item-label">2AAM — DUAL LOCK (2x)</span>
-              <span class="badge-locked">BLOQUEADO</span>
+              <span class="badge-locked">LOCKED</span>
             </button>
             <button id="btn-msl-4aam" class="standby-item locked" type="button" data-msl="4AAM" disabled>
               <span class="cat-badge fighter">4AAM</span>
               <span class="standby-item-label">4AAM — QUAD LOCK (4x)</span>
-              <span class="badge-locked">BLOQUEADO</span>
+              <span class="badge-locked">LOCKED</span>
             </button>
             <button id="btn-back-weapon" class="standby-item standby-back" type="button">
               <span class="standby-item-label">&larr; BACK TO STANDBY</span>
@@ -285,7 +331,7 @@
           </div>
 
           <p id="hangar-plane-desc" class="standby-desc">
-            Bombardeiro leve bimotor de ataque ao solo com blindagem reforçada e suporte para até 4 mísseis sob as asas.
+            Twin-engine ground-attack light bomber with reinforced armor and underwing capacity for up to 4 missiles.
           </p>
         </div>
 
@@ -332,17 +378,37 @@
               <div><span>GROUND</span><strong>06</strong></div>
             </div>
           </div>
+
+          <div id="standby-controls-col" class="standby-spec-col standby-controls-col col-hidden">
+            <div id="standby-ctrl-title" class="standby-col-title">FLIGHT CONTROLS</div>
+            <div class="ac7-bracket-tag">[ KEYBOARD // MOUSE // GAMEPAD ]</div>
+            <div class="standby-ctrl-list">
+              <div><kbd>W / S</kbd><span>PITCH DOWN / UP</span></div>
+              <div><kbd>A / D</kbd><span>ROLL LEFT / RIGHT</span></div>
+              <div><kbd>Q / E</kbd><span>YAW LEFT / RIGHT</span></div>
+              <div><kbd>SHIFT / Z</kbd><span>AFTERBURNER / AIRBRAKE</span></div>
+              <div><kbd>SCROLL</kbd><span>THROTTLE UP / DOWN</span></div>
+              <div><kbd>MOUSE</kbd><span>STEER (WHEN MOUSE STEER ON)</span></div>
+              <div><kbd>LMB / SPACE</kbd><span>MACHINE GUN</span></div>
+              <div><kbd>RMB / F</kbd><span>FIRE MISSILE</span></div>
+              <div><kbd>MMB / R / TAB</kbd><span>CYCLE TARGET</span></div>
+              <div><kbd>X / G</kbd><span>DEPLOY FLARES</span></div>
+              <div><kbd>M / ESC</kbd><span>MUTE BGM / PAUSE</span></div>
+            </div>
+          </div>
         </div>
 
-        <!-- Rodapé Discreto de 1 Linha -->
+        <!-- Single-Line Footer -->
         <div class="standby-footer">
           <div class="standby-keys">
-            <span>[W/S] NAVEGAR</span>
-            <span>[ENTER] SELECIONAR</span>
-            <span>[ESC] VOLTAR</span>
+            <span>[W/S] NAVIGATE</span>
+            <span>[ENTER] SELECT</span>
+            <span>[ESC] BACK</span>
             <span>[M] BGM</span>
           </div>
           <div class="standby-bgm-inline">
+            <button id="btn-mouse-steer" class="bgm-mute-btn" type="button">MOUSE STEER: OFF</button>
+            <button id="btn-fullscreen" class="bgm-mute-btn" type="button">FULLSCREEN</button>
             <button id="btn-bgm-mute" class="bgm-mute-btn" type="button">BGM: ON</button>
             <input id="slider-bgm-vol" class="bgm-slider" type="range" min="0" max="100" value="32" />
             <span id="label-bgm-vol" class="bgm-vol-val">32%</span>
@@ -350,19 +416,41 @@
         </div>
       </div>
 
-      <div id="menu-pause" class="menu-card hidden">
+      <div id="menu-pause" class="menu-card pause-card-wide hidden">
         <div class="os-crosshair tl"></div>
         <div class="os-crosshair br"></div>
         <div class="menu-tag">[ SYSTEM PAUSED ]</div>
-        <h2>MISSÃO PAUSADA</h2>
+        <h2>MISSION PAUSED</h2>
         <div class="bgm-control-bar pause-bgm">
           <button id="btn-bgm-mute-pause" class="bgm-mute-btn" type="button">BGM: ON</button>
           <input id="slider-bgm-vol-pause" class="bgm-slider" type="range" min="0" max="100" value="32" />
           <span id="label-bgm-vol-pause" class="bgm-vol-val">32%</span>
         </div>
+
+        <div class="pause-settings-row">
+          <button id="btn-mouse-steer-pause" class="bgm-mute-btn" type="button">MOUSE STEER: OFF</button>
+          <button id="btn-fullscreen-pause" class="bgm-mute-btn" type="button">FULLSCREEN</button>
+        </div>
+
+        <div class="pause-controls-block">
+          <div class="ac7-bracket-tag">[ FLIGHT CONTROLS ]</div>
+          <div class="pause-controls-grid">
+            <div><kbd>W / S</kbd><span>Pitch Down / Up</span></div>
+            <div><kbd>A / D</kbd><span>Roll Left / Right</span></div>
+            <div><kbd>Q / E</kbd><span>Yaw Left / Right</span></div>
+            <div><kbd>SHIFT / Z</kbd><span>Afterburner / Airbrake</span></div>
+            <div><kbd>SCROLL</kbd><span>Throttle Up / Down</span></div>
+            <div><kbd>LMB / SPACE</kbd><span>Machine Gun</span></div>
+            <div><kbd>RMB / F</kbd><span>Fire Missile</span></div>
+            <div><kbd>MMB / R / TAB</kbd><span>Cycle Target</span></div>
+            <div><kbd>X / G</kbd><span>Deploy Flares</span></div>
+            <div><kbd>M / ESC</kbd><span>Mute BGM / Pause</span></div>
+          </div>
+        </div>
+
         <div class="menu-actions">
-          <button id="btn-resume" class="btn-primary">RETOMAR VOO</button>
-          <button id="btn-restart-pause" class="btn-secondary">REINICIAR MISSÃO</button>
+          <button id="btn-resume" class="btn-primary">RESUME FLIGHT</button>
+          <button id="btn-restart-pause" class="btn-secondary">RESTART MISSION</button>
         </div>
       </div>
 
@@ -370,11 +458,11 @@
         <div class="os-crosshair tl"></div>
         <div class="os-crosshair br"></div>
         <div id="debrief-tag" class="menu-tag">[ MISSION COMPLETE ]</div>
-        <h2 id="debrief-title">VITÓRIA AÉREA</h2>
+        <h2 id="debrief-title">AIR SUPERIORITY</h2>
         <p id="debrief-summary" class="menu-desc"></p>
         <div id="debrief-stats" class="stats-grid"></div>
         <div class="menu-actions">
-          <button id="btn-restart-debrief" class="btn-primary">NOVA SORTIE</button>
+          <button id="btn-restart-debrief" class="btn-primary">NEW SORTIE</button>
         </div>
       </div>
     </div>

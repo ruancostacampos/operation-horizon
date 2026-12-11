@@ -4,14 +4,18 @@ import { AssetManager, type AircraftModelKey, type TerrainTextures } from '../co
 import { EnemyJet } from '../entities/EnemyJet';
 import { GroundTarget, GroundTargetType, createGroundTargetFallbackMesh } from '../entities/GroundTarget';
 import { Entity } from '../entities/Entity';
+import type { MissionId } from '../systems/MissionManager';
 
 export interface LevelData {
+  missionId: MissionId;
   terrainObjects: THREE.Object3D[];
   structureColliders: THREE.Box3[];
   enemies: Entity[];
   enemyJets: EnemyJet[];
   groundTargets: GroundTarget[];
   playerStart: THREE.Vector3;
+  playerStartYaw: number;
+  playerInitialThrottle: number;
   levelGroup: THREE.Group;
 }
 
@@ -20,7 +24,8 @@ export class Level01 {
     scene: THREE.Scene,
     assets: AssetManager,
     enemyModelKey: AircraftModelKey = 'soviet_plane',
-    renderer?: THREE.WebGLRenderer
+    renderer?: THREE.WebGLRenderer,
+    missionId: MissionId = 'mission_01'
   ): LevelData {
     const levelGroup = new THREE.Group();
     levelGroup.name = 'Level01Root';
@@ -88,9 +93,9 @@ export class Level01 {
       return hits.length > 0 ? hits[0].point.y : 0;
     };
 
-    // 4. Enemy Military Airbase Complex in the valley around the TGT objectives
+    // 4. Enemy Military Airbase Complex in the valley using uploaded GLB structures
     const structureColliders: THREE.Box3[] = [];
-    levelGroup.add(createEnemyMilitaryBase(sampleTerrainY, structureColliders));
+    levelGroup.add(createEnemyMilitaryBase(sampleTerrainY, structureColliders, assets));
 
     // 5. Layered Volumetric-Shaded Cumulus Clouds (800m-2200m) + High Cirrus Layer (3800m)
     levelGroup.add(createSoftCumulusClouds());
@@ -99,71 +104,260 @@ export class Level01 {
     // 6. Realistic Multi-Tier Pine Trees, Leafy Shrubs & Namaqualand Boulders outside the base perimeter
     levelGroup.add(createInstancedRocksAndFoliage(sampleTerrainY, envTex));
 
-    // Spawn 4 Enemy Aircraft patrolling & hunting with authentic AC7 aircraft designations
     const enemyJets: EnemyJet[] = [];
-    const enemyNames =
-      enemyModelKey === 'soviet_plane'
-        ? ['YAK-3', 'YAK-3', 'YAK-3M', 'YAK-3 PYRO']
-        : ['A-26B', 'A-26B', 'A-26C', 'A-26B REAPER'];
-    const patrolConfigs = [
-      { name: enemyNames[0], center: new THREE.Vector3(-420, 0, 420), radius: 520, alt: 460, angle: 0.3 },
-      { name: enemyNames[1], center: new THREE.Vector3(480, 0, 580), radius: 560, alt: 540, angle: 2.0 },
-      { name: enemyNames[2], center: new THREE.Vector3(0, 0, 1050), radius: 640, alt: 620, angle: 3.9 },
-      { name: enemyNames[3], center: new THREE.Vector3(-120, 0, 180), radius: 440, alt: 400, angle: 5.1 },
-    ];
+    const groundTargets: GroundTarget[] = [];
 
-    for (const cfg of patrolConfigs) {
-      const mesh =
-        assets.getModel(enemyModelKey) ??
-        assets.getModel('enemy_jet') ??
-        createFallbackEnemyJet();
-      levelGroup.add(mesh);
-      const jet = new EnemyJet({
-        name: cfg.name,
-        mesh,
-        patrolCenter: cfg.center,
-        patrolRadius: cfg.radius,
-        patrolAltitude: cfg.alt,
-        initialAngle: cfg.angle,
-      });
-      enemyJets.push(jet);
+    if (missionId === 'dev_sandbox') {
+      // === DEV TEST LEVEL (Sandbox: 4 Enemy Fighters + 6 Ground Targets active simultaneously) ===
+      const enemyNames =
+        enemyModelKey === 'soviet_plane'
+          ? ['YAK-3', 'YAK-3', 'YAK-3M', 'YAK-3 PYRO']
+          : ['A-26B', 'A-26B', 'A-26C', 'A-26B REAPER'];
+      const patrolConfigs = [
+        { name: enemyNames[0], center: new THREE.Vector3(-420, 0, 420), radius: 520, alt: 460, angle: 0.3 },
+        { name: enemyNames[1], center: new THREE.Vector3(480, 0, 580), radius: 560, alt: 540, angle: 2.0 },
+        { name: enemyNames[2], center: new THREE.Vector3(0, 0, 1050), radius: 640, alt: 620, angle: 3.9 },
+        { name: enemyNames[3], center: new THREE.Vector3(-120, 0, 180), radius: 440, alt: 400, angle: 5.1 },
+      ];
+
+      for (const cfg of patrolConfigs) {
+        const mesh =
+          assets.getModel(enemyModelKey) ??
+          assets.getModel('enemy_jet') ??
+          createFallbackEnemyJet();
+        levelGroup.add(mesh);
+        enemyJets.push(
+          new EnemyJet({
+            name: cfg.name,
+            mesh,
+            patrolCenter: cfg.center,
+            patrolRadius: cfg.radius,
+            patrolAltitude: cfg.alt,
+            initialAngle: cfg.angle,
+            aiProfile: 'standard',
+          })
+        );
+      }
+
+      const groundConfigs: Array<{ name: string; type: GroundTargetType; x: number; z: number }> = [
+        { name: 'BUNKER-1', type: 'BUNKER', x: -340, z: 320 },
+        { name: 'BUNKER-2', type: 'BUNKER', x: 360, z: 480 },
+        { name: 'RADAR-1', type: 'RADAR', x: -580, z: 760 },
+        { name: 'RADAR-2', type: 'RADAR', x: 540, z: 860 },
+        { name: 'SAM-1', type: 'SAM', x: -120, z: 680 },
+        { name: 'SAM-2', type: 'SAM', x: 180, z: 980 },
+      ];
+      for (const cfg of groundConfigs) {
+        const mesh =
+          (cfg.type === 'RADAR'
+            ? assets.getModel('radar_truck')
+            : cfg.type === 'SAM'
+              ? assets.getModel('iris_t_sam')
+              : null) ?? createGroundTargetFallbackMesh(cfg.type);
+        const y = sampleTerrainY(cfg.x, cfg.z);
+        levelGroup.add(mesh);
+        groundTargets.push(
+          new GroundTarget({
+            name: cfg.name,
+            targetType: cfg.type,
+            mesh,
+            position: new THREE.Vector3(cfg.x, y, cfg.z),
+          })
+        );
+      }
+
+      scene.add(levelGroup);
+      return {
+        missionId,
+        terrainObjects,
+        structureColliders,
+        enemies: [...enemyJets, ...groundTargets],
+        enemyJets,
+        groundTargets,
+        playerStart: new THREE.Vector3(0, 380, -1350),
+        playerStartYaw: 0,
+        playerInitialThrottle: 0.55,
+        levelGroup,
+      };
     }
 
-    // Spawn 6 Ground Targets (TGT): 2 Bunkers, 2 Radars, 2 SAM sites
-    const groundTargets: GroundTarget[] = [];
-    const groundConfigs: Array<{ name: string; type: GroundTargetType; x: number; z: number }> = [
-      { name: 'BUNKER-1', type: 'BUNKER', x: -340, z: 320 },
-      { name: 'BUNKER-2', type: 'BUNKER', x: 360, z: 480 },
-      { name: 'RADAR-1', type: 'RADAR', x: -580, z: 760 },
-      { name: 'RADAR-2', type: 'RADAR', x: 540, z: 860 },
-      { name: 'SAM-1', type: 'SAM', x: -120, z: 680 },
-      { name: 'SAM-2', type: 'SAM', x: 180, z: 980 },
+    // === MISSION 01: "OPERATION FIRST LIGHT" (Phase 1: GROUND_STRIKE) ===
+    // 6 Priority TGT targets (2x RADAR, 2x BUNKER, 2x SAM) + 4x Secondary FUEL_TANK (120m chain-reaction splash!)
+    const m01GroundConfigs: Array<{
+      name: string;
+      type: GroundTargetType;
+      x: number;
+      z: number;
+      maxHp: number;
+      priority: boolean;
+    }> = [
+      { name: 'RADAR-1', type: 'RADAR', x: -240, z: 420, maxHp: 100, priority: true },
+      { name: 'RADAR-2', type: 'RADAR', x: 260, z: 780, maxHp: 100, priority: true },
+      { name: 'BUNKER-1', type: 'BUNKER', x: -160, z: 680, maxHp: 150, priority: true },
+      { name: 'BUNKER-2', type: 'BUNKER', x: 220, z: 460, maxHp: 150, priority: true },
+      { name: 'SAM-1', type: 'SAM', x: -80, z: 920, maxHp: 100, priority: true },
+      { name: 'SAM-2', type: 'SAM', x: 140, z: 260, maxHp: 100, priority: true },
+      // 4x Secondary FUEL_TANK placed 55-85m beside priority TGTs for rewarding chain explosions!
+      { name: 'FUEL-1', type: 'FUEL_TANK', x: -200, z: 485, maxHp: 45, priority: false },
+      { name: 'FUEL-2', type: 'FUEL_TANK', x: -105, z: 645, maxHp: 45, priority: false },
+      { name: 'FUEL-3', type: 'FUEL_TANK', x: 175, z: 515, maxHp: 45, priority: false },
+      { name: 'FUEL-4', type: 'FUEL_TANK', x: 215, z: 730, maxHp: 45, priority: false },
     ];
 
-    for (const cfg of groundConfigs) {
-      const mesh = createGroundTargetFallbackMesh(cfg.type);
+    for (const cfg of m01GroundConfigs) {
+      const mesh =
+        (cfg.type === 'FUEL_TANK'
+          ? assets.getModel('rusted_tank')
+          : cfg.type === 'RADAR'
+            ? assets.getModel('radar_truck')
+            : cfg.type === 'SAM'
+              ? assets.getModel('iris_t_sam')
+              : null) ?? createGroundTargetFallbackMesh(cfg.type);
       const y = sampleTerrainY(cfg.x, cfg.z);
       levelGroup.add(mesh);
-      const gt = new GroundTarget({
-        name: cfg.name,
-        targetType: cfg.type,
-        mesh,
-        position: new THREE.Vector3(cfg.x, y, cfg.z),
-      });
-      groundTargets.push(gt);
+      groundTargets.push(
+        new GroundTarget({
+          name: cfg.name,
+          targetType: cfg.type,
+          mesh,
+          position: new THREE.Vector3(cfg.x, y, cfg.z),
+          maxHp: cfg.maxHp,
+          isPriorityTarget: cfg.priority,
+        })
+      );
     }
 
     scene.add(levelGroup);
 
     return {
+      missionId,
       terrainObjects,
       structureColliders,
-      enemies: [...enemyJets, ...groundTargets],
+      enemies: [...groundTargets],
       enemyJets,
       groundTargets,
-      playerStart: new THREE.Vector3(0, 380, -1350),
+      // Spawn at 1200m altitude pointing North (-Z) straight down the valley toward the enemy base
+      playerStart: new THREE.Vector3(0, 1200, 3500),
+      playerStartYaw: Math.PI,
+      playerInitialThrottle: 0.45,
       levelGroup,
     };
+  }
+
+  /**
+   * Mission 01 Phase 2 (AIR_INTERCEPT): Spawns 3 beginner-AI fighters 3500m away at 1500m altitude.
+   */
+  public static spawnPhase2AirIntercept(
+    level: LevelData,
+    assets: AssetManager,
+    enemyModelKey: AircraftModelKey,
+    playerPos: THREE.Vector3
+  ): EnemyJet[] {
+    const baseName = enemyModelKey === 'soviet_plane' ? 'YAK-3' : 'A-26B';
+    const spawned: EnemyJet[] = [];
+    const offsets: Array<[number, number, number]> = [
+      [-650, 1500, -2600],
+      [0, 1540, -2850],
+      [650, 1480, -2550],
+    ];
+
+    for (let i = 0; i < offsets.length; i++) {
+      const [ox, alt, oz] = offsets[i];
+      const spawnPos = new THREE.Vector3(
+        THREE.MathUtils.clamp(playerPos.x + ox, -3200, 3200),
+        alt,
+        THREE.MathUtils.clamp(playerPos.z + oz, -3200, 3200)
+      );
+      const mesh =
+        assets.getModel(enemyModelKey) ??
+        assets.getModel('enemy_jet') ??
+        createFallbackEnemyJet();
+      level.levelGroup.add(mesh);
+
+      const jet = new EnemyJet({
+        name: `${baseName}-${i + 1}`,
+        mesh,
+        patrolCenter: new THREE.Vector3(0, 0, 500),
+        patrolRadius: 950,
+        patrolAltitude: alt,
+        initialAngle: i * 2.1,
+        aiProfile: 'beginner',
+        maxHp: 55,
+        scoreValue: 500,
+        isPriorityTarget: true,
+        startPosition: spawnPos,
+      });
+      level.enemyJets.push(jet);
+      level.enemies.push(jet);
+      spawned.push(jet);
+    }
+
+    return spawned;
+  }
+
+  /**
+   * Mission 01 Phase 3 (FINAL_TARGET): Spawns Heavy Bomber Leader ALPHA-1 (HP: 300) + 1x Escort.
+   */
+  public static spawnPhase3FinalTarget(
+    level: LevelData,
+    assets: AssetManager,
+    enemyModelKey: AircraftModelKey,
+    playerPos: THREE.Vector3
+  ): EnemyJet[] {
+    const spawned: EnemyJet[] = [];
+    const baseZ = THREE.MathUtils.clamp(playerPos.z - 2200, -2900, 2900);
+
+    // 1. ALPHA-1 Heavy Bomber Leader — Real Tupolev Tu-95 Bear GLB (300 HP)
+    const leaderMesh =
+      assets.getModel('tupolev_tu95') ??
+      assets.getModel('douglas_a26') ??
+      assets.getModel(enemyModelKey) ??
+      createFallbackEnemyJet();
+    level.levelGroup.add(leaderMesh);
+
+    const alphaOne = new EnemyJet({
+      name: 'TU-95 ALPHA-1',
+      mesh: leaderMesh,
+      patrolCenter: new THREE.Vector3(0, 0, 450),
+      patrolRadius: 1100,
+      patrolAltitude: 1350,
+      initialAngle: 0.5,
+      aiProfile: 'bomber',
+      maxHp: 300,
+      scoreValue: 1500,
+      isPriorityTarget: true,
+      startPosition: new THREE.Vector3(0, 1380, baseZ),
+    });
+    level.enemyJets.push(alphaOne);
+    level.enemies.push(alphaOne);
+    spawned.push(alphaOne);
+
+    // 2. Escort Fighter
+    const escortKey: AircraftModelKey = 'soviet_plane';
+    const escortMesh =
+      assets.getModel(escortKey) ??
+      assets.getModel(enemyModelKey) ??
+      createFallbackEnemyJet();
+    level.levelGroup.add(escortMesh);
+
+    const escort = new EnemyJet({
+      name: 'YAK-3 ESCORT',
+      mesh: escortMesh,
+      patrolCenter: new THREE.Vector3(120, 0, 450),
+      patrolRadius: 950,
+      patrolAltitude: 1420,
+      initialAngle: 0.65,
+      aiProfile: 'beginner',
+      maxHp: 65,
+      scoreValue: 650,
+      isPriorityTarget: false,
+      startPosition: new THREE.Vector3(240, 1420, baseZ + 120),
+    });
+    level.enemyJets.push(escort);
+    level.enemies.push(escort);
+    spawned.push(escort);
+
+    return spawned;
   }
 }
 
@@ -359,38 +553,102 @@ function createHighCirrusLayer(): THREE.Mesh {
   return plane;
 }
 
+/** Smooth deterministic 2D value noise for organic, non-repeating mountain silhouettes */
+function hash2D(ix: number, iz: number): number {
+  const n = Math.sin(ix * 127.1 + iz * 311.7) * 43758.5453123;
+  return n - Math.floor(n);
+}
+
+function valueNoise2D(x: number, z: number): number {
+  const ix = Math.floor(x);
+  const iz = Math.floor(z);
+  const fx = x - ix;
+  const fz = z - iz;
+  const ux = fx * fx * (3 - 2 * fx);
+  const uz = fz * fz * (3 - 2 * fz);
+  const a = hash2D(ix, iz);
+  const b = hash2D(ix + 1, iz);
+  const c = hash2D(ix, iz + 1);
+  const d = hash2D(ix + 1, iz + 1);
+  return a + (b - a) * ux + (c - a) * uz + (a - b - c + d) * ux * uz;
+}
+
+function fbmMountain(x: number, z: number): number {
+  let val = 0;
+  let amp = 0.55;
+  let freq = 0.00058;
+  for (let o = 0; o < 4; o++) {
+    const n = valueNoise2D(x * freq + o * 17.3, z * freq - o * 11.7);
+    // Ridged organic mountain shaping without repetitive spikes
+    const ridge = 1 - Math.abs(n * 2 - 1);
+    val += ridge * ridge * amp;
+    freq *= 2.05;
+    amp *= 0.48;
+  }
+  return val;
+}
+
 function applyPBRTerrainMaterial(terrainModel: THREE.Group, tex: TerrainTextures): void {
-  const valleyTint = new THREE.Color(0xb2c496);
-  const hillTint = new THREE.Color(0xc9bd9f);
-  const rockTint = new THREE.Color(0xcfc4b2);
-  const snowTint = new THREE.Color(0xffffff);
+  const valleyTint = new THREE.Color(0x889974);
+  const foothillTint = new THREE.Color(0x6e7f5e);
+  const cliffTint = new THREE.Color(0x9a958b);
+  const ridgeTint = new THREE.Color(0xc2c6c8);
   const tmp = new THREE.Color();
 
   terrainModel.traverse((obj) => {
     if (!(obj instanceof THREE.Mesh)) return;
     const geom = obj.geometry;
-    const pos = geom.attributes.position;
+    const pos = geom.attributes.position as THREE.BufferAttribute | undefined;
     if (!pos) return;
 
     const uvs = new Float32Array(pos.count * 2);
-    const colors = new Float32Array(pos.count * 3);
 
+    // 1. Seamlessly sculpt flanking East/West/North mountain ranges directly into the single terrain mesh
     for (let i = 0; i < pos.count; i++) {
       const x = pos.getX(i);
-      const y = pos.getY(i);
+      const baseY = pos.getY(i);
       const z = pos.getZ(i);
 
       uvs[i * 2] = (x + 4500) / 9000;
       uvs[i * 2 + 1] = (z + 4500) / 9000;
 
-      if (y < 40) {
-        tmp.lerpColors(valleyTint, hillTint, y / 40);
-      } else if (y < 155) {
-        tmp.lerpColors(hillTint, rockTint, (y - 40) / 115);
-      } else if (y < 275) {
-        tmp.lerpColors(rockTint, snowTint, (y - 155) / 120);
+      // Gentle wide transition (950m -> 2600m) from central valley floor up into natural mountain ranges
+      const sideMask = THREE.MathUtils.smoothstep(Math.abs(x), 950, 2650);
+      const northMask = THREE.MathUtils.smoothstep(-z, 500, 2250);
+      const mountainMask = Math.max(sideMask, northMask);
+
+      let newY = baseY;
+      if (mountainMask > 0.001) {
+        const organic = fbmMountain(x, z);
+        newY += mountainMask * mountainMask * (160 + organic * 620);
+      }
+      pos.setY(i, newY);
+    }
+
+    pos.needsUpdate = true;
+    geom.setAttribute('uv', new THREE.BufferAttribute(uvs, 2));
+    geom.computeVertexNormals();
+
+    // 2. Slope + elevation vertex coloring (natural meadow valley -> pine foothills -> rocky cliffs -> misty ridges)
+    const norm = geom.attributes.normal as THREE.BufferAttribute;
+    const colors = new Float32Array(pos.count * 3);
+    for (let i = 0; i < pos.count; i++) {
+      const y = pos.getY(i);
+      const ny = norm ? THREE.MathUtils.clamp(norm.getY(i), 0, 1) : 1;
+      const slope = 1 - ny; // 0 = flat, 1 = vertical cliff
+
+      if (y < 75) {
+        tmp.lerpColors(valleyTint, foothillTint, THREE.MathUtils.clamp(y / 75, 0, 1));
+      } else if (y < 280) {
+        tmp.lerpColors(foothillTint, cliffTint, THREE.MathUtils.clamp((y - 75) / 205, 0, 1));
       } else {
-        tmp.copy(snowTint);
+        tmp.lerpColors(cliffTint, ridgeTint, THREE.MathUtils.clamp((y - 280) / 340, 0, 0.85));
+      }
+
+      // Steep slopes expose granite rock naturally regardless of elevation
+      const rockBlend = THREE.MathUtils.smoothstep(slope, 0.16, 0.42);
+      if (rockBlend > 0) {
+        tmp.lerp(cliffTint, rockBlend * 0.82);
       }
 
       colors[i * 3] = tmp.r;
@@ -398,16 +656,14 @@ function applyPBRTerrainMaterial(terrainModel: THREE.Group, tex: TerrainTextures
       colors[i * 3 + 2] = tmp.b;
     }
 
-    geom.setAttribute('uv', new THREE.BufferAttribute(uvs, 2));
     geom.setAttribute('color', new THREE.BufferAttribute(colors, 3));
-    geom.computeVertexNormals();
 
     obj.material = new THREE.MeshStandardMaterial({
       map: tex.map,
       normalMap: tex.normalMap,
-      normalScale: new THREE.Vector2(1.2, 1.2),
+      normalScale: new THREE.Vector2(1.25, 1.25),
       vertexColors: true,
-      roughness: 0.9,
+      roughness: 0.91,
       metalness: 0.04,
     });
   });
@@ -470,62 +726,90 @@ function createInstancedRocksAndFoliage(
   rockInst.instanceMatrix.needsUpdate = true;
   group.add(rockInst);
 
-  // 2. 160 Multi-Tiered Pine Trees textured with the user's real pine bark & pine twig 1K maps
-  const trunkGeom = new THREE.CylinderGeometry(0.9, 1.7, 9, 6);
+  // 2. 280 Multi-Tiered Pine Trees grouped into 18 natural woodland groves along the valley & foothills
+  const trunkGeom = new THREE.CylinderGeometry(1.1, 2.0, 10, 6);
   const trunkMat = new THREE.MeshStandardMaterial({
     map: envTex.pineBarkMap,
-    color: 0x8b6c52,
+    color: 0x7d624c,
     roughness: 0.95,
   });
 
   const foliageMat = new THREE.MeshStandardMaterial({
     map: envTex.pineFoliageMap,
-    color: 0x739c67,
-    roughness: 0.88,
+    color: 0x628056,
+    roughness: 0.9,
   });
-  const tier1Geom = new THREE.ConeGeometry(8.2, 11, 7);
-  const tier2Geom = new THREE.ConeGeometry(6.4, 10, 7);
-  const tier3Geom = new THREE.ConeGeometry(4.4, 9, 7);
+  const tier1Geom = new THREE.ConeGeometry(9.6, 12.5, 7);
+  const tier2Geom = new THREE.ConeGeometry(7.4, 11.2, 7);
+  const tier3Geom = new THREE.ConeGeometry(5.0, 10.0, 7);
 
-  const treeCount = 160;
+  const treeCount = 280;
   const trunkInst = new THREE.InstancedMesh(trunkGeom, trunkMat, treeCount);
   const tier1Inst = new THREE.InstancedMesh(tier1Geom, foliageMat, treeCount);
   const tier2Inst = new THREE.InstancedMesh(tier2Geom, foliageMat, treeCount);
   const tier3Inst = new THREE.InstancedMesh(tier3Geom, foliageMat, treeCount);
 
+  // Define organic forest grove centers framing the base & foothills (instead of lone speckles)
+  const groves: Array<[number, number, number]> = [
+    [-760, 320, 240],
+    [-820, 780, 260],
+    [-640, 1240, 250],
+    [-920, -140, 260],
+    [740, 280, 240],
+    [820, 760, 270],
+    [660, 1220, 240],
+    [880, -160, 260],
+    [-460, 1620, 260],
+    [480, 1680, 260],
+    [-860, 1980, 290],
+    [840, 2040, 290],
+    [-380, -280, 220],
+    [420, -240, 220],
+    [-1120, 560, 280],
+    [1120, 540, 280],
+    [-580, 2420, 280],
+    [600, 2460, 280],
+  ];
+
   let tIdx = 0;
-  for (let i = 0; i < 450 && tIdx < treeCount; i++) {
-    const x = (rand() - 0.5) * 2900;
-    const z = rand() * 2800 - 1100;
-    if (isInsideBase(x, z)) continue;
-    const y = sampleY(x, z);
-    if (y > 110) continue;
+  for (let g = 0; g < groves.length && tIdx < treeCount; g++) {
+    const [gx, gz, radius] = groves[g];
+    const perGrove = Math.ceil(treeCount / groves.length);
+    for (let k = 0; k < perGrove && tIdx < treeCount; k++) {
+      const ang = rand() * Math.PI * 2;
+      const dist = Math.pow(rand(), 0.65) * radius;
+      const x = gx + Math.cos(ang) * dist;
+      const z = gz + Math.sin(ang) * dist;
+      if (isInsideBase(x, z)) continue;
+      const y = sampleY(x, z);
+      if (y > 165) continue;
 
-    const scl = 0.72 + rand() * 0.95;
-    const rotY = rand() * Math.PI * 2;
+      const scl = 0.95 + rand() * 1.15;
+      const rotY = rand() * Math.PI * 2;
 
-    dummy.rotation.set(0, rotY, 0);
-    dummy.scale.setScalar(scl);
+      dummy.rotation.set(0, rotY, 0);
+      dummy.scale.setScalar(scl);
 
-    dummy.position.set(x, y + 4.5 * scl, z);
-    dummy.updateMatrix();
-    trunkInst.setMatrixAt(tIdx, dummy.matrix);
+      dummy.position.set(x, y + 5.0 * scl, z);
+      dummy.updateMatrix();
+      trunkInst.setMatrixAt(tIdx, dummy.matrix);
 
-    dummy.position.set(x, y + 11.0 * scl, z);
-    dummy.updateMatrix();
-    tier1Inst.setMatrixAt(tIdx, dummy.matrix);
+      dummy.position.set(x, y + 12.2 * scl, z);
+      dummy.updateMatrix();
+      tier1Inst.setMatrixAt(tIdx, dummy.matrix);
 
-    dummy.rotation.set(0, rotY + 0.5, 0);
-    dummy.position.set(x, y + 17.0 * scl, z);
-    dummy.updateMatrix();
-    tier2Inst.setMatrixAt(tIdx, dummy.matrix);
+      dummy.rotation.set(0, rotY + 0.5, 0);
+      dummy.position.set(x, y + 18.8 * scl, z);
+      dummy.updateMatrix();
+      tier2Inst.setMatrixAt(tIdx, dummy.matrix);
 
-    dummy.rotation.set(0, rotY + 1.0, 0);
-    dummy.position.set(x, y + 22.5 * scl, z);
-    dummy.updateMatrix();
-    tier3Inst.setMatrixAt(tIdx, dummy.matrix);
+      dummy.rotation.set(0, rotY + 1.0, 0);
+      dummy.position.set(x, y + 24.8 * scl, z);
+      dummy.updateMatrix();
+      tier3Inst.setMatrixAt(tIdx, dummy.matrix);
 
-    tIdx++;
+      tIdx++;
+    }
   }
   for (const inst of [trunkInst, tier1Inst, tier2Inst, tier3Inst]) {
     inst.count = tIdx;
@@ -533,27 +817,30 @@ function createInstancedRocksAndFoliage(
     group.add(inst);
   }
 
-  // 3. 110 Organic Leafy Shrubs textured with the user's real searsia_burchellii 1K map
-  const shrubGeom = new THREE.IcosahedronGeometry(4.5, 1);
+  // 3. 140 Organic Leafy Shrubs nestled around the forest groves & rocky foothills
+  const shrubGeom = new THREE.IcosahedronGeometry(5.5, 1);
   const shrubMat = new THREE.MeshStandardMaterial({
     map: envTex.shrubMap,
-    color: 0x87a86e,
-    roughness: 0.9,
+    color: 0x708b5c,
+    roughness: 0.92,
   });
-  const shrubCount = 110;
+  const shrubCount = 140;
   const shrubInst = new THREE.InstancedMesh(shrubGeom, shrubMat, shrubCount);
   let sIdx = 0;
-  for (let i = 0; i < 320 && sIdx < shrubCount; i++) {
-    const x = (rand() - 0.5) * 2700;
-    const z = rand() * 2600 - 1050;
+  for (let i = 0; i < 360 && sIdx < shrubCount; i++) {
+    const [gx, gz, radius] = groves[i % groves.length];
+    const ang = rand() * Math.PI * 2;
+    const dist = rand() * radius * 1.25;
+    const x = gx + Math.cos(ang) * dist;
+    const z = gz + Math.sin(ang) * dist;
     if (isInsideBase(x, z)) continue;
     const y = sampleY(x, z);
-    if (y > 130) continue;
+    if (y > 175) continue;
 
-    const scl = 0.7 + rand() * 1.1;
-    dummy.position.set(x, y + 2.0 * scl, z);
+    const scl = 0.85 + rand() * 1.25;
+    dummy.position.set(x, y + 2.2 * scl, z);
     dummy.rotation.set(0, rand() * Math.PI * 2, 0);
-    dummy.scale.set(scl * 1.35, scl * 0.72, scl * 1.35);
+    dummy.scale.set(scl * 1.45, scl * 0.68, scl * 1.45);
     dummy.updateMatrix();
     shrubInst.setMatrixAt(sIdx++, dummy.matrix);
   }
@@ -566,12 +853,13 @@ function createInstancedRocksAndFoliage(
 
 /**
  * Builds an enemy military airbase in the combat valley (z: 260..1040) around the 6 TGT objectives:
- * main runway with markings & lights, taxiways, arched aircraft hangars, ATC tower, fuel tanks,
- * barracks/warehouses, helipad, and perimeter watchtowers.
+ * main runway with markings & lights, taxiways, real GLB hangars, ATC tower, rusted fuel tanks,
+ * barracks/warehouses, helipad, and perimeter access roads.
  */
 function createEnemyMilitaryBase(
   sampleY: (x: number, z: number) => number,
-  outColliders: THREE.Box3[]
+  outColliders: THREE.Box3[],
+  assets: AssetManager
 ): THREE.Group {
   const base = new THREE.Group();
   base.name = 'EnemyMilitaryAirbase';
@@ -652,53 +940,71 @@ function createEnemyMilitaryBase(
   hMid.position.set(145, baseY + 0.28, 520);
   base.add(hLeft, hRight, hMid);
 
-  // 3. Arched Military Hangars along the apron (solid colliders!)
-  const hangarArchGeom = new THREE.CylinderGeometry(20, 20, 44, 12, 1, false, 0, Math.PI);
-  hangarArchGeom.rotateZ(Math.PI / 2);
-  for (const hz of [465, 560, 655]) {
-    const hangar = new THREE.Mesh(hangarArchGeom, hangarMat);
-    hangar.position.set(-205, baseY, hz);
-    base.add(hangar);
-    registerSolid(hangar);
-
-    const door = new THREE.Mesh(new THREE.BoxGeometry(2, 15, 28), asphaltMat);
-    door.position.set(-184, baseY + 7.5, hz);
-    base.add(door);
+  // 3. Real 3D GLB Hangars along the apron & east pad (solid colliders!)
+  const hangarSpecs: Array<{ key: 'aircraft_hangar' | 'airport_hangar'; x: number; z: number; rotY: number }> = [
+    { key: 'aircraft_hangar', x: -205, z: 465, rotY: Math.PI / 2 },
+    { key: 'airport_hangar', x: -205, z: 565, rotY: Math.PI / 2 },
+    { key: 'aircraft_hangar', x: -205, z: 665, rotY: Math.PI / 2 },
+    { key: 'airport_hangar', x: 165, z: 410, rotY: -Math.PI / 2 },
+  ];
+  for (const h of hangarSpecs) {
+    const model = assets.getModel(h.key);
+    const hy = sampleY(h.x, h.z);
+    if (model) {
+      model.position.set(h.x, Math.max(hy, baseY - 0.5), h.z);
+      model.rotation.y = h.rotY;
+      base.add(model);
+      registerSolid(model);
+    } else {
+      const fallback = new THREE.Mesh(new THREE.BoxGeometry(40, 14, 34), hangarMat);
+      fallback.position.set(h.x, baseY + 7, h.z);
+      base.add(fallback);
+      registerSolid(fallback);
+    }
   }
 
-  // 4. Air Traffic Control (ATC) Tower (solid collider!)
-  const towerX = 120;
-  const towerZ = 630;
+  // 4. Real 3D Air Traffic Control (ATC) Tower GLB (solid collider!)
+  const towerX = 118;
+  const towerZ = 625;
   const towerY = sampleY(towerX, towerZ);
-  const towerGroup = new THREE.Group();
-  const towerShaft = new THREE.Mesh(new THREE.BoxGeometry(14, 34, 14), concreteMat);
-  towerShaft.position.set(towerX, towerY + 17, towerZ);
-  const towerCab = new THREE.Mesh(new THREE.CylinderGeometry(11, 8.5, 9, 8), glassMat);
-  towerCab.position.set(towerX, towerY + 37, towerZ);
-  const towerRoof = new THREE.Mesh(new THREE.CylinderGeometry(12.5, 11.5, 2.5, 8), concreteMat);
-  towerRoof.position.set(towerX, towerY + 42.5, towerZ);
-  const antenna = new THREE.Mesh(new THREE.CylinderGeometry(0.4, 0.7, 14, 5), tankMat);
-  antenna.position.set(towerX, towerY + 50, towerZ);
-  const beacon = new THREE.Mesh(new THREE.SphereGeometry(1.4, 8, 8), redBeaconMat);
-  beacon.position.set(towerX, towerY + 57.5, towerZ);
-  towerGroup.add(towerShaft, towerCab, towerRoof, antenna, beacon);
-  base.add(towerGroup);
-  registerSolid(towerShaft);
-  registerSolid(towerCab);
+  const atcModel = assets.getModel('atc_tower');
+  if (atcModel) {
+    atcModel.position.set(towerX, Math.max(towerY, baseY - 0.5), towerZ);
+    atcModel.rotation.y = -Math.PI / 2;
+    base.add(atcModel);
+    registerSolid(atcModel);
+  } else {
+    const towerShaft = new THREE.Mesh(new THREE.BoxGeometry(14, 34, 14), concreteMat);
+    towerShaft.position.set(towerX, towerY + 17, towerZ);
+    const towerCab = new THREE.Mesh(new THREE.CylinderGeometry(11, 8.5, 9, 8), glassMat);
+    towerCab.position.set(towerX, towerY + 37, towerZ);
+    const beacon = new THREE.Mesh(new THREE.SphereGeometry(1.4, 8, 8), redBeaconMat);
+    beacon.position.set(towerX, towerY + 46, towerZ);
+    base.add(towerShaft, towerCab, beacon);
+    registerSolid(towerShaft);
+    registerSolid(towerCab);
+  }
 
-  // 5. Fuel Storage Depot (solid cylindrical silos!)
-  const tankGeom = new THREE.CylinderGeometry(11, 11, 16, 12);
+  // 5. Real 3D Rusted Fuel Storage Depot (solid colliders!)
   for (const [fx, fz] of [
-    [165, 720],
-    [198, 720],
-    [165, 756],
-    [198, 756],
+    [168, 715],
+    [206, 715],
+    [168, 755],
+    [206, 755],
   ]) {
     const fy = sampleY(fx, fz);
-    const silo = new THREE.Mesh(tankGeom, tankMat);
-    silo.position.set(fx, fy + 8, fz);
-    base.add(silo);
-    registerSolid(silo);
+    const tankModel = assets.getModel('rusted_tank');
+    if (tankModel) {
+      tankModel.position.set(fx, Math.max(fy, baseY - 0.5), fz);
+      tankModel.rotation.y = (fx + fz) * 0.1;
+      base.add(tankModel);
+      registerSolid(tankModel);
+    } else {
+      const silo = new THREE.Mesh(new THREE.CylinderGeometry(10, 10, 14, 12), tankMat);
+      silo.position.set(fx, fy + 7, fz);
+      base.add(silo);
+      registerSolid(silo);
+    }
   }
 
   // 6. Military Barracks & Supply Warehouses (solid colliders!)

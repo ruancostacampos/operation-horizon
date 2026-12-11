@@ -1,38 +1,68 @@
 import * as THREE from 'three';
 import { Entity } from './Entity';
 
-export type GroundTargetType = 'BUNKER' | 'RADAR' | 'SAM';
+export type GroundTargetType = 'BUNKER' | 'RADAR' | 'SAM' | 'FUEL_TANK';
 
 export class GroundTarget extends Entity {
   public readonly targetType: GroundTargetType;
+  public readonly isPriorityTarget: boolean;
+  public readonly splashRadius: number;
+  public readonly splashDamage: number;
   private radarDish: THREE.Object3D | null = null;
+  private samCooldown: number;
 
   constructor(params: {
     name: string;
     targetType: GroundTargetType;
     mesh: THREE.Object3D;
     position: THREE.Vector3;
+    maxHp?: number;
+    isPriorityTarget?: boolean;
+    scoreValue?: number;
   }) {
+    const defaultHp =
+      params.targetType === 'BUNKER'
+        ? 150
+        : params.targetType === 'FUEL_TANK'
+          ? 45
+          : 100;
+    const defaultScore = params.targetType === 'FUEL_TANK' ? 200 : 350;
+
     super({
       name: params.name,
       faction: 'enemy',
       category: 'ground',
       mesh: params.mesh,
-      maxHp: params.targetType === 'BUNKER' ? 85 : 55,
-      hitRadius: 16,
+      maxHp: params.maxHp ?? defaultHp,
+      hitRadius: params.targetType === 'FUEL_TANK' ? 14 : 17,
       isTargetable: true,
-      scoreValue: 350,
+      scoreValue: params.scoreValue ?? defaultScore,
     });
 
     this.targetType = params.targetType;
+    this.isPriorityTarget = params.isPriorityTarget ?? params.targetType !== 'FUEL_TANK';
+    this.splashRadius = params.targetType === 'FUEL_TANK' ? 120 : 0;
+    this.splashDamage = params.targetType === 'FUEL_TANK' ? 150 : 0;
+    this.samCooldown = 6 + Math.random() * 6;
     this.mesh.position.copy(params.position);
     this.radarDish = this.mesh.getObjectByName('radar_dish') ?? null;
   }
 
-  public update(dt: number): void {
+  public update(
+    dt: number,
+    playerPos?: THREE.Vector3,
+    onFireSam?: (site: GroundTarget) => void
+  ): void {
     if (!this.isAlive) return;
     if (this.radarDish) {
       this.radarDish.rotation.y += dt * 1.4;
+    }
+    if (this.targetType === 'SAM' && playerPos && onFireSam) {
+      this.samCooldown = Math.max(0, this.samCooldown - dt);
+      if (this.samCooldown <= 0 && this.mesh.position.distanceTo(playerPos) < 2200) {
+        onFireSam(this);
+        this.samCooldown = 18.0;
+      }
     }
   }
 }
@@ -78,6 +108,26 @@ export function createGroundTargetFallbackMesh(type: GroundTargetType): THREE.Gr
     dishPivot.add(beacon);
 
     group.add(dishPivot);
+  } else if (type === 'FUEL_TANK') {
+    // Industrial white/grey fuel tank with hazard red band (chain-reaction target)
+    const tankMat = new THREE.MeshStandardMaterial({ color: 0xc2c6c2, roughness: 0.65, metalness: 0.28 });
+    const hazardMat = new THREE.MeshStandardMaterial({
+      color: 0xd94b2b,
+      emissive: 0x551208,
+      emissiveIntensity: 0.45,
+      roughness: 0.55,
+    });
+    const tank = new THREE.Mesh(new THREE.CylinderGeometry(7.2, 7.2, 11, 14), tankMat);
+    tank.position.y = 5.5;
+    group.add(tank);
+
+    const band = new THREE.Mesh(new THREE.CylinderGeometry(7.32, 7.32, 2.0, 14), hazardMat);
+    band.position.y = 6.2;
+    group.add(band);
+
+    const cap = new THREE.Mesh(new THREE.CylinderGeometry(6.8, 7.2, 1.2, 14), darkMetalMat);
+    cap.position.y = 11.4;
+    group.add(cap);
   } else {
     // SAM
     const pad = new THREE.Mesh(new THREE.BoxGeometry(16, 2.4, 16), concreteMat);

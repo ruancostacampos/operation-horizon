@@ -9,11 +9,13 @@ import { AssetManager, type AircraftModelKey } from './AssetManager';
 import { InputManager } from './InputManager';
 import { AudioManager } from './AudioManager';
 import { PlayerJet } from '../entities/PlayerJet';
+import { GroundTarget } from '../entities/GroundTarget';
+import type { Entity } from '../entities/Entity';
 import { Level01, type LevelData } from '../levels/Level01';
 import { WeaponSystem } from '../systems/WeaponSystem';
 import { CollisionSystem } from '../systems/CollisionSystem';
 import { ParticleSystem } from '../systems/ParticleSystem';
-import { MissionManager, type MissionStats } from '../systems/MissionManager';
+import { MissionManager, type MissionId, type MissionStats } from '../systems/MissionManager';
 import { HUDController } from '../ui/HUDController';
 import { MenuController } from '../ui/MenuController';
 
@@ -80,15 +82,20 @@ export class GameEngine {
   private readonly weapons: WeaponSystem;
 
   private player!: PlayerJet;
+  private readonly playerJetCache = new Map<AircraftModelKey, PlayerJet>();
   private level!: LevelData;
   private readonly hangarGroup = new THREE.Group();
   private selectedPlayerAircraft: AircraftModelKey = 'douglas_a26';
+  private selectedMissionId: MissionId = 'mission_01';
 
   private readonly cinematicOverlay: HTMLElement | null;
+  private victorySlowMoTimer = 0;
   private victoryTimer = 0;
   private victoryDebriefShown = false;
   private victoryStats: MissionStats | null = null;
   private readonly victoryStartCamOffset = new THREE.Vector3();
+  private watchSixCooldown = 0;
+  private fuelRadioCooldown = 0;
 
   private lastTime = 0;
   private rafId = 0;
@@ -139,9 +146,11 @@ export class GameEngine {
           this.player.mountUnderwingMissiles(this.assets, this.selectedPlayerAircraft, loadout);
         }
       },
+      onSelectMission: (missionId) => this.selectMission(missionId),
       onSecretUnlock: () => {
         this.audio.init();
         this.audio.playMenuConfirm();
+        this.mission.unlockMission('dev_sandbox');
       },
       onMusicVolumeChange: (vol) => this.audio.setMusicVolume(vol),
       onMusicMuteToggle: () => this.audio.toggleMusicMute(),
@@ -150,10 +159,18 @@ export class GameEngine {
       onMenuBack: () => this.audio.playMenuBack(),
       onMenuLaunch: () => this.audio.playMenuLaunch(),
       onMenuLocked: () => this.audio.playMenuLocked(),
+      onMenuTelemetry: () => this.audio.playMenuTelemetryScramble(),
+      onToggleMouseSteer: () => {
+        const next = !this.input.isMouseSteerEnabled();
+        this.input.setMouseSteerEnabled(next);
+        return next;
+      },
+      onToggleFullscreen: () => this.toggleFullscreen(),
     });
 
     const musicInit = this.audio.getMusicSettings();
     this.menu.syncMusicUI(musicInit.volume, musicInit.muted);
+    this.menu.syncSettingsUI(this.input.isMouseSteerEnabled(), Boolean(document.fullscreenElement));
 
     // Quick keyboard shortcut 'M' to toggle BGM mute during gameplay
     window.addEventListener('keydown', (e) => {
@@ -171,15 +188,17 @@ export class GameEngine {
   }
 
   public async start(): Promise<void> {
-    this.menu.setLoadingState(true, 'CARREGANDO MODELOS 3D (0%)...');
+    this.menu.setLoadingState(true, 'LOADING 3D ASSETS (0%)...');
     await this.assets.preloadAll((loaded, total) => {
       const pct = Math.round((loaded / total) * 100);
-      this.menu.setLoadingState(true, `CARREGANDO MODELOS 3D (${pct}%)...`);
+      this.menu.setLoadingState(true, `LOADING 3D ASSETS (${pct}%)...`);
     });
 
     this.buildHangarEnvironment();
     this.scene.add(this.hangarGroup);
 
+    // Pre-instantiate and cache both player aircraft so Hangar switching is 100% instant (0ms)
+    this.prewarmPlayerAircraftCache();
     this.spawnPlayerAircraft();
     this.loadLevel();
     this.mission.reset(false);
@@ -462,7 +481,11 @@ export class GameEngine {
     this.scene.fog = new THREE.FogExp2(0x7c9cb8, 0.000082);
     this.renderer.toneMappingExposure = 0.78;
     this.setColorGradingMode('flight');
-    this.player.reset(this.level.playerStart);
+    this.player.reset(
+      this.level.playerStart,
+      this.level.playerStartYaw,
+      this.level.playerInitialThrottle
+    );
     this.player.mesh.visible = true;
     this.player.updateChaseCamera(this.camera, 1);
   }
@@ -471,11 +494,35 @@ export class GameEngine {
     return this.selectedPlayerAircraft === 'douglas_a26' ? 'soviet_plane' : 'douglas_a26';
   }
 
-  private spawnPlayerAircraft(): void {
-    if (this.player) {
-      this.player.detachTrailsFromScene(this.scene);
-      this.scene.remove(this.player.mesh);
+  private prewarmPlayerAircraftCache(): void {
+    const keys: AircraftModelKey[] = ['douglas_a26', 'soviet_plane'];
+    for (const key of keys) {
+      const mesh =
+        this.assets.getModel(key) ??
+        this.assets.getModel('player_jet') ??
+        this.createFallbackPlayerJet();
+      const jet = new PlayerJet(mesh);
+      jet.mountUnderwingMissiles(this.assets, key, this.weapons.loadout);
+      jet.reset(new THREE.Vector3(0, 2.55, 0));
+      jet.mesh.visible = false;
+      this.scene.add(jet.mesh);
+      jet.attachTrailsToScene(this.scene);
+      this.playerJetCache.set(key, jet);
     }
+  }
+
+  private spawnPlayerAircraft(): void {
+    for (const jet of this.playerJetCache.values()) {
+      jet.mesh.visible = false;
+    }
+    const cached = this.playerJetCache.get(this.selectedPlayerAircraft);
+    if (cached) {
+      this.player = cached;
+      this.player.reset(new THREE.Vector3(0, 2.55, 0));
+      this.player.mesh.visible = true;
+      return;
+    }
+
     const playerMesh =
       this.assets.getModel(this.selectedPlayerAircraft) ??
       this.assets.getModel('player_jet') ??
@@ -490,11 +537,20 @@ export class GameEngine {
     if (this.selectedPlayerAircraft === aircraft) return;
     this.selectedPlayerAircraft = aircraft;
     if (!this.initialized) return;
+    // Instant O(1) swap using cached Hangar aircraft (no terrain/level rebuild while in Hangar!)
     this.spawnPlayerAircraft();
-    this.loadLevel();
     if (this.mission.state === 'briefing') {
-      this.enterHangarMode();
+      this.player.reset(new THREE.Vector3(0, 2.55, 0));
+      this.player.mesh.visible = true;
+    } else {
+      this.loadLevel();
     }
+  }
+
+  private selectMission(missionId: MissionId): void {
+    if (this.selectedMissionId === missionId) return;
+    this.selectedMissionId = missionId;
+    // Level will be built fresh when SORTIE starts — zero stall in Hangar!
   }
 
   private loadLevel(): void {
@@ -502,52 +558,121 @@ export class GameEngine {
       this.audio.clearAllEnemyAudio();
       this.scene.remove(this.level.levelGroup);
     }
-    this.level = Level01.build(this.scene, this.assets, this.getEnemyAircraftKey(), this.renderer);
+    this.level = Level01.build(
+      this.scene,
+      this.assets,
+      this.getEnemyAircraftKey(),
+      this.renderer,
+      this.selectedMissionId
+    );
     for (const jet of this.level.enemyJets) {
       this.audio.attachEnemyEngineAudio(jet.mesh);
     }
-    this.player.reset(this.level.playerStart);
+    this.player.reset(
+      this.level.playerStart,
+      this.level.playerStartYaw,
+      this.level.playerInitialThrottle
+    );
     this.player.mesh.visible = true;
     this.player.updateChaseCamera(this.camera, 1);
   }
 
+  private requestFullscreenSafe(): void {
+    if (!document.fullscreenElement && document.documentElement.requestFullscreen) {
+      document.documentElement.requestFullscreen().catch(() => {
+        // Browser may block fullscreen if not directly inside a user gesture
+      });
+    }
+  }
+
+  private toggleFullscreen(): void {
+    if (document.fullscreenElement) {
+      document.exitFullscreen?.().catch(() => {});
+    } else {
+      this.requestFullscreenSafe();
+    }
+  }
+
   private startSortie(): void {
+    this.requestFullscreenSafe();
     this.audio.init();
+    this.audio.clearAwacsQueue();
+    this.victorySlowMoTimer = 0;
+    this.watchSixCooldown = 8;
+    this.fuelRadioCooldown = 0;
+    this.weapons.reset();
+    this.particles.clear();
+    this.hud.clearMarkers();
+    this.loadLevel();
+    this.mission.reset(true, this.selectedMissionId);
     this.enterFlightMode();
+    this.input.setFlightActive(true, this.canvas);
     this.audio.beginSortieFadeIn(2.4);
     this.audio.setPaused(false);
     this.audio.setMusicMode('gameplay');
-    this.mission.startMission();
     this.hud.setVisible(true);
     this.menu.syncState(this.mission.state);
-    this.hud.showBanner('OPERATION HORIZON // ENGAGE ALL TARGETS', 2400);
+    if (this.selectedMissionId === 'mission_01') {
+      this.hud.showBanner('OPERATION FIRST LIGHT // GROUND STRIKE', 2600);
+      this.audio.queueAwacsRadio(
+        'awacs_m01_intro',
+        (dur) =>
+          this.hud.showRadio(
+            'AWACS SKYWATCH',
+            'All aircraft, this is AWACS Skywatch. Ground targets confirmed in the valley ahead. Weapons free. Engage priority targets.',
+            dur
+          ),
+        true
+      );
+    } else {
+      this.hud.showBanner('DEV TEST // ENGAGE ALL TARGETS', 2200);
+    }
   }
 
   private resumeSortie(): void {
     this.audio.init();
     this.mission.togglePause();
     this.audio.setPaused(false);
+    this.input.setFlightActive(true, this.canvas);
     this.menu.syncState(this.mission.state);
   }
 
   private restartMission(): void {
+    this.requestFullscreenSafe();
     this.audio.init();
     this.weapons.reset();
     this.particles.clear();
     this.hud.clearMarkers();
     this.cinematicOverlay?.classList.add('hidden');
+    this.audio.clearAwacsQueue();
+    this.victorySlowMoTimer = 0;
+    this.watchSixCooldown = 8;
+    this.fuelRadioCooldown = 0;
     this.victoryTimer = 0;
     this.victoryDebriefShown = false;
     this.victoryStats = null;
     this.loadLevel();
     this.enterFlightMode();
+    this.input.setFlightActive(true, this.canvas);
     this.audio.beginSortieFadeIn(2.0);
     this.audio.setPaused(false);
     this.audio.setMusicMode('gameplay');
-    this.mission.reset(true);
+    this.mission.reset(true, this.selectedMissionId);
     this.hud.setVisible(true);
     this.menu.syncState(this.mission.state);
     this.hud.showBanner('SORTIE RESTARTED // ENGAGE', 2000);
+    if (this.selectedMissionId === 'mission_01') {
+      this.audio.queueAwacsRadio(
+        'awacs_m01_intro',
+        (dur) =>
+          this.hud.showRadio(
+            'AWACS SKYWATCH',
+            'All aircraft, this is AWACS Skywatch. Ground targets confirmed in the valley ahead. Weapons free. Engage priority targets.',
+            dur
+          ),
+        true
+      );
+    }
   }
 
   private readonly loop = (now: number): void => {
@@ -563,6 +688,7 @@ export class GameEngine {
     if (flightInput.togglePause && (this.mission.state === 'playing' || this.mission.state === 'paused')) {
       const nextState = this.mission.togglePause();
       this.audio.setPaused(nextState === 'paused');
+      this.input.setFlightActive(nextState === 'playing', this.canvas);
       this.menu.syncState(nextState);
     }
 
@@ -582,7 +708,25 @@ export class GameEngine {
       // Look target offset to the camera's right & lower so the aircraft sits up-left, clear of the spec panels
       this.camera.lookAt(2.3, 1.7, -0.9);
     } else if (this.mission.state === 'victory') {
-      this.updateVictoryCinematic(dt);
+      if (this.victorySlowMoTimer > 0) {
+        // Dramatic 1.5s slow-motion (0.35x) on final kill before MISSION ACCOMPLISHED banner
+        this.victorySlowMoTimer = Math.max(0, this.victorySlowMoTimer - dt);
+        const slowDt = dt * 0.35;
+        this.player.applyFlightControls(flightInput, slowDt);
+        this.player.updateChaseCamera(this.camera, slowDt);
+        this.particles.update(slowDt);
+        this.weapons.update(slowDt);
+        if (this.victorySlowMoTimer <= 0) {
+          this.audio.setPaused(true);
+          this.hud.setVisible(false);
+          this.cinematicOverlay?.classList.remove('hidden');
+          this.victoryTimer = 0;
+          this.victoryDebriefShown = false;
+          this.victoryStartCamOffset.subVectors(this.camera.position, this.player.position);
+        }
+      } else {
+        this.updateVictoryCinematic(dt);
+      }
     } else {
       this.particles.update(dt);
     }
@@ -595,21 +739,46 @@ export class GameEngine {
     this.player.applyFlightControls(flightInput, dt);
     this.player.updateChaseCamera(this.camera, dt);
 
+    this.watchSixCooldown = Math.max(0, this.watchSixCooldown - dt);
+    this.fuelRadioCooldown = Math.max(0, this.fuelRadioCooldown - dt);
+
     // Enemy AI (with missile firing & threat evasion) & ground target animations
+    const playerFwd = this.player.getForward();
     for (const jet of this.level.enemyJets) {
       if (jet.isAlive) {
         const threatNear = this.weapons.hasPlayerMissileNear(jet, 380);
         jet.updateAI(dt, this.player, threatNear, (shooter) => {
           this.weapons.spawnEnemyMissile(shooter, this.player);
           this.hud.pushKillFeed(`[ALERT] ${shooter.name} FIRED A MISSILE!`);
+          if (this.watchSixCooldown <= 0) {
+            this.watchSixCooldown = 22;
+            this.audio.queueAwacsRadio('awacs_m01_watch_six', (dur) =>
+              this.hud.showRadio('AWACS SKYWATCH', 'Watch your six! Bandit on your tail!', dur)
+            );
+          }
         });
+
+        // Also warn when an enemy fighter closes behind the player's tail (< 750m behind)
+        if (this.watchSixCooldown <= 0 && jet.aiProfile !== 'bomber') {
+          const toJet = jet.position.clone().sub(this.player.position);
+          const dist = toJet.length();
+          if (dist < 750 && dist > 60 && toJet.divideScalar(dist).dot(playerFwd) < -0.45) {
+            this.watchSixCooldown = 24;
+            this.audio.queueAwacsRadio('awacs_m01_watch_six', (dur) =>
+              this.hud.showRadio('AWACS SKYWATCH', 'Watch your six! Bandit on your tail!', dur)
+            );
+          }
+        }
       } else {
         jet.mesh.visible = false;
       }
     }
     for (const gt of this.level.groundTargets) {
       if (gt.isAlive) {
-        gt.update(dt);
+        gt.update(dt, this.player.position, (samSite) => {
+          this.weapons.spawnSamMissile(samSite, this.player);
+          this.hud.pushKillFeed(`[ALERT] ${samSite.name} LAUNCHED SAM!`);
+        });
       } else {
         gt.mesh.visible = false;
       }
@@ -647,6 +816,48 @@ export class GameEngine {
     this.weapons.update(dt);
     this.particles.update(dt);
 
+    const handleEnemyDestroyed = (enemy: Entity, weaponName: string): void => {
+      enemy.mesh.visible = false;
+      this.audio.detachEnemyEngineAudio(enemy.mesh);
+      this.mission.registerKill(enemy);
+      this.hud.flashDestroyed();
+      this.hud.pushKillFeed(`[${weaponName}] ${enemy.name} DESTROYED (+${enemy.scoreValue})`);
+
+      if (!this.mission.firstKillAnnounced) {
+        this.mission.firstKillAnnounced = true;
+      }
+
+      // FUEL_TANK chain-reaction splash damage (150 DMG in 120m radius to nearby ground targets)
+      if (enemy instanceof GroundTarget && enemy.splashRadius > 0) {
+        this.particles.spawnExplosion(enemy.position, 2.3);
+        for (const other of this.level.groundTargets) {
+          if (!other.isAlive || other.id === enemy.id) continue;
+          if (other.position.distanceTo(enemy.position) <= enemy.splashRadius) {
+            const chainKilled = other.takeDamage(enemy.splashDamage);
+            this.particles.spawnExplosion(other.position, chainKilled ? 1.8 : 1.1);
+            if (chainKilled) {
+              handleEnemyDestroyed(other, 'CHAIN');
+            }
+          }
+        }
+        if (this.fuelRadioCooldown <= 0) {
+          this.fuelRadioCooldown = 14;
+          this.audio.queueAwacsRadio('awacs_m01_fuel_depot', (dur) =>
+            this.hud.showRadio(
+              'AWACS SKYWATCH',
+              'Good hit! Fuel depot detonated. Keep clearing the perimeter.',
+              dur
+            )
+          );
+        }
+      }
+
+      const stillAlive = this.level.enemies.some((e) => e.isAlive);
+      if (stillAlive && weaponName !== 'CHAIN') {
+        this.audio.playVoice('target_destroyed', 0.9);
+      }
+    };
+
     // Collisions: projectiles, terrain & military structures
     this.collision.resolveProjectiles(
       this.weapons,
@@ -656,17 +867,7 @@ export class GameEngine {
       this.level.structureColliders,
       this.particles,
       this.audio,
-      (enemy, weaponName) => {
-        enemy.mesh.visible = false;
-        this.audio.detachEnemyEngineAudio(enemy.mesh);
-        this.mission.registerKill(enemy);
-        this.hud.flashDestroyed();
-        this.hud.pushKillFeed(`[${weaponName}] ${enemy.name} DESTROYED (+${enemy.scoreValue})`);
-        const stillAlive = this.level.enemies.some((e) => e.isAlive);
-        if (stillAlive) {
-          this.audio.playVoice('target_destroyed', 0.9);
-        }
-      },
+      (enemy, weaponName) => handleEnemyDestroyed(enemy, weaponName),
       (damage, killed) => {
         this.hud.showBanner(`WARNING // HULL HIT -${damage}%`, 1200);
         if (killed) {
@@ -709,8 +910,61 @@ export class GameEngine {
       this.player.isStalling
     );
 
-    // Mission progression & HUD
-    const stats = this.mission.update(dt, this.level.enemies);
+    // Mission progression (3-phase state machine + low-altitude bonus) & HUD
+    const tel = this.player.getTelemetry();
+    const { stats, phaseChangedTo, victoryTriggered } = this.mission.update(
+      dt,
+      this.level.enemies,
+      terrainCheck.agl,
+      tel.speedKnots
+    );
+
+    if (phaseChangedTo === 'AIR_INTERCEPT') {
+      const wave2 = Level01.spawnPhase2AirIntercept(
+        this.level,
+        this.assets,
+        this.getEnemyAircraftKey(),
+        this.player.position
+      );
+      for (const jet of wave2) {
+        this.audio.attachEnemyEngineAudio(jet.mesh);
+      }
+      this.audio.playMenuConfirm();
+      this.hud.showBanner('MISSION UPDATED // INTERCEPT BANDITS', 2800);
+      this.audio.queueAwacsRadio('awacs_m01_ground_clear', (dur) =>
+        this.hud.showRadio('AWACS SKYWATCH', 'Ground defenses neutralized. Nice work out there.', dur)
+      );
+      this.audio.queueAwacsRadio('awacs_m01_phase2_fighters', (dur) =>
+        this.hud.showRadio(
+          'AWACS SKYWATCH',
+          'Attention! Mission update! Multiple enemy fighters inbound from the north. Intercept and destroy.',
+          dur
+        )
+      );
+    } else if (phaseChangedTo === 'FINAL_TARGET') {
+      const wave3 = Level01.spawnPhase3FinalTarget(
+        this.level,
+        this.assets,
+        this.getEnemyAircraftKey(),
+        this.player.position
+      );
+      for (const jet of wave3) {
+        this.audio.attachEnemyEngineAudio(jet.mesh);
+      }
+      this.audio.playMenuConfirm();
+      this.hud.showBanner('MISSION UPDATED // DESTROY ALPHA-1', 2800);
+      this.audio.queueAwacsRadio('awacs_m01_fighters_down', (dur) =>
+        this.hud.showRadio('AWACS SKYWATCH', 'All enemy fighters down. Airspace is temporarily clear.', dur)
+      );
+      this.audio.queueAwacsRadio('awacs_m01_phase3_bomber', (dur) =>
+        this.hud.showRadio(
+          'AWACS SKYWATCH',
+          'Warning! Heavy bomber detected entering the combat zone. Take it down before it escapes!',
+          dur
+        )
+      );
+    }
+
     this.hud.update({
       player: this.player,
       camera: this.camera,
@@ -722,17 +976,34 @@ export class GameEngine {
       stats,
     });
 
-    if (this.mission.state === 'victory') {
-      this.audio.setPaused(true);
-      this.audio.playVoice('mission_accomplished', 0.95);
-      this.hud.setVisible(false);
-      this.cinematicOverlay?.classList.remove('hidden');
-      this.victoryTimer = 0;
-      this.victoryDebriefShown = false;
+    if (victoryTriggered) {
       this.victoryStats = stats;
-      this.victoryStartCamOffset.subVectors(this.camera.position, this.player.position);
+      this.menu.refreshMissionBadges(this.mission.isMissionCleared('mission_01'));
+      if (this.selectedMissionId === 'mission_01') {
+        // Trigger 1.5s dramatic slow-motion (0.35x) on final ALPHA-1 kill + AWACS Skywatch victory radio!
+        this.victorySlowMoTimer = 1.5;
+        this.audio.queueAwacsRadio(
+          'awacs_m01_victory',
+          (dur) =>
+            this.hud.showRadio(
+              'AWACS SKYWATCH',
+              'Direct hit! Heavy bomber destroyed! All objectives complete. Return to base, pilot.',
+              dur
+            ),
+          true
+        );
+      } else {
+        this.audio.playVoice('mission_accomplished', 0.95);
+        this.audio.setPaused(true);
+        this.hud.setVisible(false);
+        this.cinematicOverlay?.classList.remove('hidden');
+        this.victoryTimer = 0;
+        this.victoryDebriefShown = false;
+        this.victoryStartCamOffset.subVectors(this.camera.position, this.player.position);
+      }
     } else if (this.mission.state === 'defeat') {
       this.audio.setPaused(true);
+      this.input.setFlightActive(false);
       this.menu.syncState(this.mission.state, stats);
     }
   }
@@ -790,6 +1061,7 @@ export class GameEngine {
     if (!this.victoryDebriefShown && this.victoryTimer >= 4.5) {
       this.victoryDebriefShown = true;
       this.cinematicOverlay?.classList.add('hidden');
+      this.input.setFlightActive(false);
       this.menu.syncState('victory', this.victoryStats ?? undefined);
     }
   }

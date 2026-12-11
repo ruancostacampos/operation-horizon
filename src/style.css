@@ -29,9 +29,9 @@
   --ac-line-soft: rgba(66, 221, 245, 0.28);
   --ac-line-muted: rgba(141, 189, 255, 0.2);
 
-  /* === GRID & MARGENS DE SEGURANÇA === */
-  --hud-safe-x: 42px;
-  --hud-safe-y: 28px;
+  /* === GRID & MARGENS DE SEGURANÇA (1920x1080 Full HD AC7) === */
+  --hud-safe-x: 48px;
+  --hud-safe-y: 42px;
 
   /* === TIPOGRAFIA (Fonte Oficial ACES07 + Fallbacks para acentos PT-BR) === */
   --font-title: 'ACES07', 'Oxanium', sans-serif;
@@ -77,6 +77,11 @@ body {
   height: 100vh;
 }
 
+body.in-flight,
+body.in-flight * {
+  cursor: none !important;
+}
+
 .hidden {
   display: none !important;
 }
@@ -91,27 +96,39 @@ body {
   z-index: 10;
   perspective: 1400px;
   mix-blend-mode: normal;
-  /* Crisp AC7 3rd-Person HUD Typography & Mint-Green Stroke-Fill Palette */
-  --font-title: 'Exo 2', 'ACES07', sans-serif;
-  --font-num: 'Exo 2', 'ACES07', sans-serif;
-  --font-tech: 'Exo 2', 'ACES07', sans-serif;
-  --ac-cyan: #98FFA8;
-  --ac-blue: #98FFA8;
-  --ac-white: #98FFA8;
-  --ac-green: #98FFA8;
+  /* Pure Light AC7 HUD Typography & Soft Luminous Green Glow (no hard black strokes) */
+  --font-title: 'Chakra Petch', sans-serif;
+  --font-num: 'Chakra Petch', sans-serif;
+  --font-tech: 'Chakra Petch', sans-serif;
+  --ac-cyan: #AEFFBC;
+  --ac-blue: #AEFFBC;
+  --ac-white: #AEFFBC;
+  --ac-green: #AEFFBC;
   --ac-surface-a: rgba(6, 26, 10, 0.42);
   --ac-surface-b: rgba(12, 46, 18, 0.2);
-  --ac-line-strong: rgba(152, 255, 168, 0.88);
-  --ac-line-soft: rgba(152, 255, 168, 0.38);
-  --glow-cyan: none;
-  --glow-white: none;
-  --glow-amber: none;
-  --glow-red: none;
-  color: #98FFA8;
+  --ac-line-strong: rgba(174, 255, 188, 0.88);
+  --ac-line-soft: rgba(174, 255, 188, 0.38);
+  --glow-cyan:
+    0 0 3px rgba(8, 38, 15, 0.9),
+    0 0 8px rgba(46, 230, 88, 0.72),
+    0 0 16px rgba(20, 180, 55, 0.35);
+  --glow-white:
+    0 0 3px rgba(8, 38, 15, 0.9),
+    0 0 8px rgba(46, 230, 88, 0.72),
+    0 0 16px rgba(20, 180, 55, 0.35);
+  --glow-amber:
+    0 0 4px rgba(32, 20, 0, 0.9),
+    0 0 10px rgba(243, 198, 106, 0.75);
+  --glow-red:
+    0 0 4px rgba(32, 4, 8, 0.92),
+    0 0 10px rgba(255, 59, 78, 0.85),
+    0 0 18px rgba(255, 40, 60, 0.45);
+  color: #AEFFBC;
+  font-weight: 500;
   animation: hud-boot 0.45s ease-out;
 }
 
-/* Unified crisp stroke-fill rendering for all HUD texts (zero blurry duplicate text-shadows) */
+/* Pure luminous AC7 text glow across all HUD elements (zero text-stroke) */
 #hud-layer .ac-key,
 #hud-layer .ac-val,
 #hud-layer .ac-target-readout,
@@ -126,11 +143,13 @@ body {
 #hud-layer #hud-status-banner,
 #hud-layer .marker-label,
 #hud-layer .marker-dist {
-  color: #98FFA8;
-  paint-order: stroke fill;
-  -webkit-text-stroke: 2.4px rgba(6, 24, 10, 0.88);
-  text-shadow: none;
-  filter: drop-shadow(0 0 3px rgba(60, 255, 95, 0.65));
+  color: #AEFFBC;
+  font-weight: 500;
+  text-shadow:
+    0 0 3px rgba(8, 38, 15, 0.9),
+    0 0 8px rgba(46, 230, 88, 0.72),
+    0 0 16px rgba(20, 180, 55, 0.35);
+  filter: none;
 }
 
 #hud-visor-rig {
@@ -170,15 +189,15 @@ body {
 }
 
 .ac-frame-br {
-  bottom: var(--hud-safe-y);
-  right: var(--hud-safe-x);
-  width: 172px;
+  bottom: 42px;
+  right: 52px;
+  width: 196px;
   background: transparent;
   border: none;
   display: flex;
   flex-direction: column;
   align-items: flex-end;
-  gap: 8px;
+  gap: 10px;
   transform: rotateY(-4deg);
   transform-origin: right center;
 }
@@ -195,40 +214,40 @@ body {
   display: none;
 }
 
-/* 1. Flight Data & Mission Info (Topo Esquerdo — texto flutuante limpo estilo AC7) */
+/* 1. Flight Data & Mission Info (Topo Esquerdo — Full HD 1920x1080 AC7) */
 .ac-telemetry-row {
   display: flex;
   align-items: baseline;
   justify-content: flex-start;
-  gap: 10px;
+  gap: 12px;
   line-height: 1.35;
 }
 
 .ac-key {
   font-family: var(--font-num);
-  font-size: 16px;
+  font-size: 21px;
   font-weight: 500;
   letter-spacing: 0.08em;
-  color: var(--ac-white);
+  color: #AEFFBC;
   text-shadow: var(--glow-white);
 }
 
 .ac-val {
   font-family: var(--font-num);
-  font-size: 17px;
+  font-size: 21px;
   font-weight: 500;
   letter-spacing: 0.08em;
-  color: var(--ac-white);
+  color: #AEFFBC;
   text-shadow: var(--glow-white);
 }
 
 .ac-target-readout {
   font-family: var(--font-num);
-  font-size: 16px;
+  font-size: 20px;
   font-weight: 500;
   line-height: 1.35;
   letter-spacing: 0.08em;
-  color: var(--ac-white);
+  color: #AEFFBC;
   text-shadow: var(--glow-white);
   margin-top: 2px;
 }
@@ -440,12 +459,13 @@ body {
   position: absolute;
   pointer-events: none;
   overflow: visible;
-  filter: drop-shadow(0 0 1px #041408) drop-shadow(0 0 3px rgba(60, 255, 95, 0.55));
+  filter: drop-shadow(0 0 5px rgba(46, 230, 88, 0.75));
 }
 
 .reticle-fpv {
-  stroke: #98FFA8;
-  fill: #98FFA8;
+  stroke: #AEFFBC;
+  fill: #AEFFBC;
+  stroke-width: 1.2;
   opacity: 0.94;
 }
 
@@ -465,24 +485,25 @@ body {
   left: 0;
   top: 0;
   transform: translate(-50%, -50%) scale(0.92);
-  stroke: #98FFA8;
-  fill: #98FFA8;
-  opacity: 0.42;
-  filter: drop-shadow(0 0 1px #041408) drop-shadow(0 0 3px rgba(60, 255, 95, 0.55));
+  stroke: #AEFFBC;
+  fill: #AEFFBC;
+  stroke-width: 1.2;
+  opacity: 0.46;
+  filter: drop-shadow(0 0 5px rgba(46, 230, 88, 0.75));
   transition: stroke 0.14s, fill 0.14s, opacity 0.18s, transform 0.18s ease-out;
 }
 
 .ac7-missile-seeker.tracking .seeker-svg {
-  opacity: 0.88;
+  opacity: 0.9;
   transform: translate(-50%, -50%) scale(0.76);
 }
 
 .ac7-missile-seeker.locked .seeker-svg {
-  stroke: #FF3B4E;
-  fill: #FF3B4E;
+  stroke: #FF4252;
+  fill: #FF4252;
   opacity: 0.98;
   transform: translate(-50%, -50%) scale(0.64) rotate(45deg);
-  filter: drop-shadow(0 0 1px #180205) drop-shadow(0 0 5px rgba(255, 59, 78, 0.85));
+  filter: drop-shadow(0 0 6px rgba(255, 59, 78, 0.85));
 }
 
 #hud-shoot-badge {
@@ -493,16 +514,13 @@ body {
   padding: 0 6px;
   border: none;
   background: transparent;
-  color: #FF3B4E;
+  color: #FF4252;
   font-family: var(--font-title);
-  font-size: 13px;
+  font-size: 14px;
   font-weight: 600;
   letter-spacing: 0.22em;
   white-space: nowrap;
-  paint-order: stroke fill;
-  -webkit-text-stroke: 2.4px rgba(24, 3, 6, 0.92);
-  text-shadow: none;
-  filter: drop-shadow(0 0 4px rgba(255, 59, 78, 0.78));
+  text-shadow: var(--glow-red);
 }
 
 /* Ballistic Gun Lead Pipper (appears ahead of moving target inside machine-gun range) */
@@ -521,13 +539,14 @@ body {
   left: 0;
   top: 0;
   transform: translate(-50%, -50%);
-  stroke: #98FFA8;
-  fill: #98FFA8;
-  opacity: 0.86;
-  filter: drop-shadow(0 0 1px #041408) drop-shadow(0 0 3px rgba(60, 255, 95, 0.65));
+  stroke: #AEFFBC;
+  fill: #AEFFBC;
+  stroke-width: 1.2;
+  opacity: 0.88;
+  filter: drop-shadow(0 0 5px rgba(46, 230, 88, 0.75));
 }
 
-/* 4 & 5. Speed & Altitude Indicators (Proporção Compacta AC7 flanqueando a aeronave) */
+/* 4 & 5. Speed & Altitude Indicators (±220px do centro para Full HD AC7) */
 .ac-gauge {
   position: absolute;
   top: 47%;
@@ -535,15 +554,14 @@ body {
   display: flex;
   align-items: center;
   gap: 6px;
-  filter: drop-shadow(0 1px 2px rgba(2, 12, 4, 0.92));
 }
 
 #hud-left-panel {
-  left: max(var(--hud-safe-x), calc(50% - 265px));
+  right: calc(50% + 220px);
 }
 
 #hud-right-panel {
-  right: max(var(--hud-safe-x), calc(50% - 265px));
+  left: calc(50% + 220px);
 }
 
 .ac-gauge-scale {
@@ -553,7 +571,7 @@ body {
 .ac-gauge-body {
   display: flex;
   flex-direction: column;
-  gap: 3px;
+  gap: 4px;
 }
 
 .ac-gauge-header {
@@ -563,15 +581,16 @@ body {
 }
 
 .ac-gauge-header.right {
-  justify-content: flex-end;
+  justify-content: flex-start;
+  padding-left: 12px;
 }
 
 .ac-gauge-label {
   font-family: var(--font-num);
-  font-size: 14px;
+  font-size: 16px;
   font-weight: 500;
   letter-spacing: 0.1em;
-  color: var(--ac-cyan);
+  color: #AEFFBC;
   text-shadow: var(--glow-cyan);
 }
 
@@ -581,25 +600,25 @@ body {
 
 .ac7-pentagon-wrap {
   position: relative;
-  width: 86px;
-  height: 28px;
+  width: 104px;
+  height: 34px;
   display: flex;
   align-items: center;
   justify-content: center;
   font-family: var(--font-num);
-  font-size: 20px;
+  font-size: 24px;
   font-weight: 500;
   letter-spacing: 0.08em;
-  color: var(--ac-white);
+  color: #AEFFBC;
   text-shadow: var(--glow-white);
 }
 
 .ac7-pentagon-wrap.left-pointer {
-  padding-right: 11px;
+  padding-right: 12px;
 }
 
 .ac7-pentagon-wrap.right-pointer {
-  padding-left: 11px;
+  padding-left: 12px;
 }
 
 .ac7-pentagon-svg {
@@ -608,9 +627,9 @@ body {
   width: 100%;
   height: 100%;
   fill: transparent;
-  stroke: #98FFA8;
-  stroke-width: 1.3;
-  filter: drop-shadow(0 0 1px #041408) drop-shadow(0 0 3px rgba(60, 255, 95, 0.55));
+  stroke: #AEFFBC;
+  stroke-width: 1.2;
+  filter: drop-shadow(0 0 5px rgba(46, 230, 88, 0.75));
 }
 
 #hud-speed.stalling {
@@ -618,7 +637,7 @@ body {
   text-shadow: var(--glow-red);
 }
 
-/* 6. Priority Alert Banner (MISSILE / PULL UP / STALL — texto flutuante limpo << ALERT >>) */
+/* 6. Priority Alert Banner (MISSILE / PULL UP / STALL — luz vermelha pura sem stroke preto) */
 #hud-priority-alert {
   position: absolute;
   top: 13%;
@@ -629,10 +648,7 @@ body {
   background: transparent;
   color: #FF4252;
   text-align: center;
-  paint-order: stroke fill;
-  -webkit-text-stroke: 2.4px rgba(24, 3, 6, 0.9);
-  text-shadow: none;
-  filter: drop-shadow(0 0 4px rgba(255, 52, 72, 0.72));
+  text-shadow: var(--glow-red);
   animation: blink-alert 0.38s infinite alternate;
 }
 
@@ -640,20 +656,19 @@ body {
   border: none;
   background: transparent;
   color: #FFD166;
-  -webkit-text-stroke: 2.4px rgba(24, 16, 2, 0.9);
-  filter: drop-shadow(0 0 4px rgba(255, 209, 102, 0.7));
+  text-shadow: var(--glow-amber);
 }
 
 .warning-title {
   font-family: var(--font-title);
-  font-size: 19px;
+  font-size: 21px;
   font-weight: 600;
   letter-spacing: 0.16em;
 }
 
 .warning-sub {
   font-family: var(--font-tech);
-  font-size: 12px;
+  font-size: 13px;
   font-weight: 500;
   letter-spacing: 0.12em;
   color: #FFD6DA;
@@ -689,10 +704,56 @@ body {
   border-bottom: 1px solid var(--ac-line-soft);
   background: linear-gradient(90deg, transparent, var(--ac-surface-a), transparent);
   font-family: var(--font-tech);
-  font-size: 11px;
+  font-size: 13px;
+  font-weight: 600;
   letter-spacing: 0.2em;
   color: var(--ac-cyan);
   text-shadow: var(--glow-cyan);
+}
+
+/* Rádio Tático AWACS (Topo Central — Ciano suave + Branco puro em 1 linha, sem borda dura) */
+#hud-radio-panel {
+  position: absolute;
+  top: 96px;
+  left: 50%;
+  transform: translateX(-50%);
+  text-align: center;
+  padding: 4px 16px;
+  pointer-events: none;
+}
+
+.radio-speaker {
+  font-family: var(--font-title);
+  font-size: 15px;
+  font-weight: 600;
+  letter-spacing: 0.12em;
+  color: #5CE1FF;
+  text-shadow: 0 1px 8px rgba(0, 0, 0, 0.9);
+}
+
+.radio-text {
+  margin-top: 3px;
+  font-family: var(--font-num);
+  font-size: 17px;
+  font-weight: 500;
+  letter-spacing: 0.04em;
+  white-space: nowrap;
+  color: #FFFFFF;
+  text-shadow: 0 1px 8px rgba(0, 0, 0, 0.9);
+}
+
+/* Indicador Discreto de Bônus de Voo Rasante */
+#hud-low-alt-badge {
+  position: absolute;
+  top: 57%;
+  left: 50%;
+  transform: translateX(-50%);
+  font-family: var(--font-title);
+  font-size: 14px;
+  font-weight: 500;
+  letter-spacing: 0.18em;
+  color: #FFD166;
+  text-shadow: var(--glow-amber);
 }
 
 /* 7. Tactical Radar (Inferior Esquerdo — Radar Quadrado AC7 Limpo e Proporcional) */
@@ -719,12 +780,12 @@ body {
     inset 0 0 24px rgba(78, 240, 92, 0.16);
 }
 
-/* 8. Weapons Status & Aircraft Silhouette (Inferior Direito — proporção AC7) */
+/* 8. Weapons Status & Aircraft Silhouette (Inferior Direito — Full HD 1920x1080 AC7) */
 .ac7-wpn-list {
   width: 100%;
   display: flex;
   flex-direction: column;
-  gap: 1px;
+  gap: 2px;
 }
 
 .ac7-wpn-row {
@@ -732,7 +793,7 @@ body {
   justify-content: space-between;
   align-items: baseline;
   font-family: var(--font-num);
-  font-size: 16px;
+  font-size: 20px;
   font-weight: 500;
   line-height: 1.35;
   letter-spacing: 0.08em;
@@ -740,15 +801,15 @@ body {
 
 .ac7-wpn-name {
   font-family: var(--font-num);
-  font-size: 15px;
+  font-size: 20px;
   font-weight: 500;
   letter-spacing: 0.08em;
-  color: var(--ac-white);
+  color: #AEFFBC;
   text-shadow: var(--glow-white);
 }
 
 .ac7-wpn-val {
-  color: var(--ac-white);
+  color: #AEFFBC;
   text-shadow: var(--glow-white);
 }
 
@@ -763,28 +824,28 @@ body {
   display: flex;
   align-items: center;
   justify-content: center;
-  gap: 12px;
+  gap: 14px;
 }
 
 .ac7-plane-svg {
   fill: rgba(120, 255, 145, 0.16);
-  stroke: #98FFA8;
-  stroke-width: 1.4;
-  filter: drop-shadow(0 0 1px #041408) drop-shadow(0 0 4px rgba(60, 255, 95, 0.65));
+  stroke: #AEFFBC;
+  stroke-width: 1.2;
+  filter: drop-shadow(0 0 5px rgba(46, 230, 88, 0.75));
   transition: stroke 0.2s, fill 0.2s;
 }
 
 .ac7-msl-svg {
   fill: rgba(120, 255, 145, 0.06);
-  stroke: rgba(152, 255, 168, 0.35);
-  stroke-width: 1.3;
+  stroke: rgba(174, 255, 188, 0.35);
+  stroke-width: 1.2;
 }
 
 .ac7-msl-svg.ready {
   fill: rgba(120, 255, 145, 0.16);
-  stroke: #98FFA8;
-  stroke-width: 1.4;
-  filter: drop-shadow(0 0 1px #041408) drop-shadow(0 0 4px rgba(60, 255, 95, 0.65));
+  stroke: #AEFFBC;
+  stroke-width: 1.2;
+  filter: drop-shadow(0 0 5px rgba(46, 230, 88, 0.75));
 }
 
 .ac7-target-footer {
@@ -845,8 +906,7 @@ body {
 #hud-layer .hud-marker.selected .marker-label,
 #hud-layer .hud-marker.selected .marker-dist {
   color: var(--ac-amber);
-  -webkit-text-stroke: 2.2px rgba(24, 16, 2, 0.9);
-  filter: drop-shadow(0 0 3px rgba(243, 198, 106, 0.72));
+  text-shadow: var(--glow-amber);
 }
 
 .hud-marker.selected .marker-shape {
@@ -862,8 +922,7 @@ body {
 #hud-layer .hud-marker.locked .marker-dist,
 #hud-layer .ac-target-readout.locked {
   color: #FF4252;
-  -webkit-text-stroke: 2.2px rgba(24, 3, 6, 0.92);
-  filter: drop-shadow(0 0 4px rgba(255, 66, 82, 0.78));
+  text-shadow: var(--glow-red);
 }
 
 .hud-marker.locked .marker-shape {
@@ -878,27 +937,37 @@ body {
 }
 
 .hud-marker .marker-label {
+  display: none;
   position: absolute;
   left: 0;
   top: 19px;
   transform: translateX(-50%);
   font-family: var(--font-title);
-  font-size: 10.5px;
+  font-size: 11px;
   font-weight: 600;
   white-space: nowrap;
   letter-spacing: 0.1em;
 }
 
 .hud-marker .marker-dist {
+  display: none;
   position: absolute;
   left: 0;
-  top: 32px;
+  top: -30px;
   transform: translateX(-50%);
   font-family: var(--font-tech);
-  font-size: 10px;
+  font-size: 10.5px;
   color: var(--ac-white);
   white-space: nowrap;
-  opacity: 0.9;
+  opacity: 0.95;
+}
+
+/* Exibir texto (distância acima + nome abaixo) APENAS no alvo selecionado ou travado */
+.hud-marker.selected .marker-label,
+.hud-marker.selected .marker-dist,
+.hud-marker.locked .marker-label,
+.hud-marker.locked .marker-dist {
+  display: block;
 }
 
 @keyframes pulse-lock {
@@ -1370,7 +1439,7 @@ body {
   text-shadow: 0 1px 3px rgba(0, 0, 0, 0.9);
 }
 
-/* Right floating side-by-side Specs (ZERO dark cards or borders!) */
+/* Right floating side-by-side Specs (ZERO dark cards or borders, smooth AC7 telemetry reveal) */
 .standby-right {
   position: absolute;
   right: 4%;
@@ -1379,11 +1448,61 @@ body {
   gap: 28px;
   align-items: flex-end;
   background: transparent;
+  transition: opacity 0.24s ease-out, transform 0.24s ease-out;
+}
+
+.standby-right.panel-hidden {
+  opacity: 0;
+  transform: translateX(18px);
+  pointer-events: none;
 }
 
 .standby-spec-col {
   width: min(255px, 23vw);
   background: transparent;
+  transition: opacity 0.22s ease-out, transform 0.22s ease-out;
+}
+
+.standby-spec-col.col-hidden {
+  display: none;
+}
+
+.standby-controls-col {
+  width: min(370px, 34vw);
+}
+
+.standby-ctrl-list {
+  margin-top: 12px;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.standby-ctrl-list > div {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding-bottom: 4px;
+  border-bottom: 1px solid rgba(56, 198, 255, 0.2);
+  font-family: var(--font-tech);
+  font-size: 11.5px;
+  letter-spacing: 0.08em;
+}
+
+.standby-ctrl-list kbd {
+  padding: 2px 7px;
+  border: 1px solid rgba(124, 232, 255, 0.65);
+  background: rgba(56, 198, 255, 0.14);
+  color: #D2ECFF;
+  font-family: var(--font-tech);
+  font-size: 11px;
+  white-space: nowrap;
+}
+
+.standby-ctrl-list span {
+  color: #9BD4FF;
+  text-align: right;
 }
 
 .standby-col-title {
@@ -1518,8 +1637,70 @@ body {
 }
 
 .bgm-control-bar.pause-bgm {
-  margin: 0 0 20px;
+  margin: 0 0 12px;
   width: 100%;
+}
+
+.pause-settings-row {
+  display: flex;
+  gap: 10px;
+  margin-bottom: 12px;
+}
+
+.pause-settings-row .bgm-mute-btn {
+  flex: 1;
+  padding: 6px 10px;
+}
+
+.bgm-mute-btn.active-opt {
+  color: #AEFFBC;
+  border-color: #48FF76;
+  background: rgba(72, 255, 118, 0.16);
+}
+
+.pause-card-wide {
+  width: min(560px, 92vw);
+}
+
+.pause-controls-block {
+  margin: 4px 0 20px;
+  padding: 12px 14px;
+  border-top: 1px solid var(--ac-line-soft);
+  border-bottom: 1px solid var(--ac-line-soft);
+  background: rgba(6, 21, 33, 0.45);
+}
+
+.pause-controls-grid {
+  margin-top: 10px;
+  display: grid;
+  grid-template-columns: repeat(2, 1fr);
+  gap: 8px 18px;
+}
+
+.pause-controls-grid > div {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  font-family: var(--font-tech);
+  font-size: 11.5px;
+  color: var(--ac-white);
+}
+
+.pause-controls-grid kbd {
+  padding: 2px 7px;
+  border: 1px solid var(--ac-line-strong);
+  background: rgba(56, 198, 255, 0.12);
+  color: #7CE8FF;
+  font-family: var(--font-tech);
+  font-size: 10.5px;
+  letter-spacing: 0.08em;
+  white-space: nowrap;
+}
+
+.pause-controls-grid span {
+  color: rgba(216, 245, 255, 0.82);
+  text-align: right;
 }
 
 .bgm-mute-btn {

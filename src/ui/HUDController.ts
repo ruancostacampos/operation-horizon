@@ -1,5 +1,7 @@
 import * as THREE from 'three';
 import { Entity } from '../entities/Entity';
+import { GroundTarget } from '../entities/GroundTarget';
+import { EnemyJet } from '../entities/EnemyJet';
 import { PlayerJet } from '../entities/PlayerJet';
 import { WeaponSystem } from '../systems/WeaponSystem';
 import type { MissionStats } from '../systems/MissionManager';
@@ -28,6 +30,10 @@ export class HUDController {
   private readonly alertSubEl: HTMLElement;
   private readonly alertSecondaryEl: HTMLElement;
   private readonly statusBannerEl: HTMLElement;
+  private readonly radioPanelEl: HTMLElement;
+  private readonly radioSpeakerEl: HTMLElement;
+  private readonly radioTextEl: HTMLElement;
+  private readonly lowAltBadgeEl: HTMLElement;
   private readonly pitchLadderEl: HTMLElement;
   private readonly missileSeekerEl: HTMLElement;
   private readonly gunPipperEl: HTMLElement;
@@ -50,6 +56,7 @@ export class HUDController {
   private readonly markers = new Map<number, MarkerDom>();
   private readonly projVec = new THREE.Vector3();
   private bannerTimeout: number | null = null;
+  private radioTimeout: number | null = null;
   private destroyedTimeout: number | null = null;
   private swayX = 0;
   private swayY = 0;
@@ -75,6 +82,10 @@ export class HUDController {
     this.alertSubEl = this.mustGet('hud-alert-sub');
     this.alertSecondaryEl = this.mustGet('hud-alert-secondary');
     this.statusBannerEl = this.mustGet('hud-status-banner');
+    this.radioPanelEl = this.mustGet('hud-radio-panel');
+    this.radioSpeakerEl = this.mustGet('hud-radio-speaker');
+    this.radioTextEl = this.mustGet('hud-radio-text');
+    this.lowAltBadgeEl = this.mustGet('hud-low-alt-badge');
     this.pitchLadderEl = this.mustGet('pitch-ladder');
     this.missileSeekerEl = this.mustGet('hud-missile-seeker');
     this.gunPipperEl = this.mustGet('hud-gun-pipper');
@@ -177,6 +188,19 @@ export class HUDController {
     }, durationMs);
   }
 
+  public showRadio(speaker: string, message: string, durationMs = 3200): void {
+    this.radioSpeakerEl.textContent = speaker;
+    this.radioTextEl.textContent = `<< ${message} >>`;
+    this.radioPanelEl.classList.remove('hidden');
+    if (this.radioTimeout !== null) {
+      window.clearTimeout(this.radioTimeout);
+    }
+    this.radioTimeout = window.setTimeout(() => {
+      this.radioPanelEl.classList.add('hidden');
+      this.radioTimeout = null;
+    }, durationMs);
+  }
+
   public update(params: {
     player: PlayerJet;
     camera: THREE.PerspectiveCamera;
@@ -213,7 +237,7 @@ export class HUDController {
     this.altitudeEl.textContent = String(tel.altitudeFt);
     const dmgPct = Math.round(((player.maxHp - player.hp) / player.maxHp) * 100);
     this.hpPctEl.textContent = `${dmgPct}%`;
-    const dmgColor = dmgPct >= 75 ? '#FF4252' : dmgPct >= 45 ? '#F3C66A' : '#98FFA8';
+    const dmgColor = dmgPct >= 75 ? '#FF4252' : dmgPct >= 45 ? '#F3C66A' : '#AEFFBC';
     this.planeSilhouetteEl.style.stroke = dmgColor;
     this.planeSilhouetteEl.style.fill = dmgPct >= 45 ? `${dmgColor}28` : 'rgba(120, 255, 145, 0.16)';
 
@@ -320,9 +344,10 @@ export class HUDController {
       this.targetFooterEl.textContent = 'NO TARGET ►';
     }
 
-    // Mission objectives
+    // Mission objectives & low-altitude bonus indicator
     this.objAirEl.textContent = `AIR ${String(stats.remainingAir).padStart(2, '0')}`;
-    this.objTgtEl.textContent = `TGT ${String(stats.remainingGround).padStart(2, '0')}`;
+    this.objTgtEl.textContent = `TGT ${String(stats.remainingPriority).padStart(2, '0')}`;
+    this.lowAltBadgeEl.classList.toggle('hidden', !stats.lowAltitudeActive);
 
     // 2D Projected Markers + Dynamic AC7 Missile Seeker & Gun Lead Pipper
     this.updateMarkers(player, camera, enemies, weapons);
@@ -494,8 +519,13 @@ export class HUDController {
           ? ` [LOCK ${lockIdx + 1}]`
           : ' [LOCK]'
         : '';
-      dom.label.textContent =
-        enemy.category === 'ground' ? `TGT ${enemy.name}${lockSuffix}` : `${enemy.name}${lockSuffix}`;
+      const isPriority =
+        enemy instanceof GroundTarget
+          ? enemy.isPriorityTarget
+          : enemy instanceof EnemyJet
+            ? enemy.isPriorityTarget
+            : false;
+      dom.label.textContent = isPriority ? `TGT ${enemy.name}${lockSuffix}` : `${enemy.name}${lockSuffix}`;
     }
 
     // Remove stale markers for dead entities

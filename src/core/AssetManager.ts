@@ -5,8 +5,15 @@ import * as SkeletonUtils from 'three/examples/jsm/utils/SkeletonUtils.js';
 export type ModelKey =
   | 'douglas_a26'
   | 'soviet_plane'
+  | 'tupolev_tu95'
   | 'aim9_missile'
   | 'aim120_missile'
+  | 'aircraft_hangar'
+  | 'airport_hangar'
+  | 'atc_tower'
+  | 'rusted_tank'
+  | 'iris_t_sam'
+  | 'radar_truck'
   | 'player_jet'
   | 'enemy_jet'
   | 'sam_site'
@@ -31,8 +38,15 @@ export interface TerrainTextures {
 const MODEL_PATHS: Record<ModelKey, string> = {
   douglas_a26: '/models/aircraft/douglas_a-26_invader.glb',
   soviet_plane: '/models/aircraft/wwii_soviet_plane_with_interior.glb',
+  tupolev_tu95: '/models/aircraft/tupolev_tu-95_bear.glb',
   aim9_missile: '/models/weapons/aim-9_missile.glb',
   aim120_missile: '/models/weapons/aim-120_amraam_missile.glb',
+  aircraft_hangar: '/models/structures/aircraft_hangar.glb',
+  airport_hangar: '/models/structures/airport_hangar.glb',
+  atc_tower: '/models/structures/air_traffic_control_tower.glb',
+  rusted_tank: '/models/structures/rusted_tank_storage.glb',
+  iris_t_sam: '/models/targets/iris_t_sam/scene.gltf',
+  radar_truck: '/models/targets/renault_trm_radar_truck.glb',
   player_jet: '/models/aircraft/player_jet.glb',
   enemy_jet: '/models/aircraft/enemy_jet.glb',
   sam_site: '/models/targets/sam_site.glb',
@@ -106,8 +120,15 @@ export class AssetManager {
     const keysToLoad: ModelKey[] = [
       'douglas_a26',
       'soviet_plane',
+      'tupolev_tu95',
       'aim9_missile',
       'aim120_missile',
+      'aircraft_hangar',
+      'airport_hangar',
+      'atc_tower',
+      'rusted_tank',
+      'iris_t_sam',
+      'radar_truck',
       'sam_site',
       'terrain_map',
     ];
@@ -128,8 +149,22 @@ export class AssetManager {
         let finalGroup: THREE.Group = gltf.scene;
         if (key === 'douglas_a26' || key === 'soviet_plane') {
           finalGroup = this.normalizeAircraft(gltf.scene, key);
+        } else if (key === 'tupolev_tu95') {
+          finalGroup = this.normalizeHeavyBomber(gltf.scene, 30);
         } else if (key === 'aim9_missile' || key === 'aim120_missile') {
           finalGroup = this.normalizeMissile(gltf.scene, key === 'aim120_missile' ? 3.2 : 2.8);
+        } else if (key === 'aircraft_hangar') {
+          finalGroup = this.normalizeGroundStructure(gltf.scene, 48, false);
+        } else if (key === 'airport_hangar') {
+          finalGroup = this.normalizeGroundStructure(gltf.scene, 56, false);
+        } else if (key === 'atc_tower') {
+          finalGroup = this.normalizeGroundStructure(gltf.scene, 46, true);
+        } else if (key === 'rusted_tank') {
+          finalGroup = this.normalizeGroundStructure(gltf.scene, 20, false);
+        } else if (key === 'iris_t_sam') {
+          finalGroup = this.normalizeGroundStructure(gltf.scene, 20, false);
+        } else if (key === 'radar_truck') {
+          finalGroup = this.normalizeGroundStructure(gltf.scene, 18, false);
         }
 
         this.models.set(key, finalGroup);
@@ -260,12 +295,21 @@ export class AssetManager {
       const rightIndices: number[] = [];
 
       const arr = idx.array;
+      let strippedWires = false;
       for (let i = 0; i < arr.length; i += 3) {
         const a = arr[i];
         const b = arr[i + 1];
         const c = arr[i + 2];
         const cx = (pos.getX(a) + pos.getX(b) + pos.getX(c)) / 3;
         const cy = (pos.getY(a) + pos.getY(b) + pos.getY(c)) / 3;
+        const cz = (pos.getZ(a) + pos.getZ(b) + pos.getZ(c)) / 3;
+
+        // Strip thin dorsal radio antenna wire stretching diagonally from cockpit mast to tail fin
+        const minWireZ = 1.08 + Math.max(0, cx + 1.4) * 0.12;
+        if (cz > minWireZ && cx > -1.4 && cx < 5.35 && Math.abs(cy) < 0.22) {
+          strippedWires = true;
+          continue;
+        }
 
         if (cx < -5.45 && cy > 1.1) {
           leftIndices.push(a, b, c);
@@ -276,9 +320,11 @@ export class AssetManager {
         }
       }
 
-      if (leftIndices.length === 0 && rightIndices.length === 0) continue;
+      if (leftIndices.length === 0 && rightIndices.length === 0 && !strippedWires) continue;
 
-      propParent = mesh.parent;
+      if (leftIndices.length > 0 || rightIndices.length > 0) {
+        propParent = mesh.parent;
+      }
 
       const newBodyGeom = geom.clone();
       newBodyGeom.setIndex(bodyIndices);
@@ -308,15 +354,11 @@ export class AssetManager {
   }
 
   private normalizeSovietPlane(rawScene: THREE.Group): THREE.Group {
-    // Remove stray distant ground/prop node ('Plane') and oversized rigged pilot mesh ('metarig')
-    // which otherwise explode when cloned in Three.js
-    const strayPlane = rawScene.getObjectByName('Plane');
-    if (strayPlane) {
-      strayPlane.removeFromParent();
-    }
-    const strayRig = rawScene.getObjectByName('metarig');
-    if (strayRig) {
-      strayRig.removeFromParent();
+    // Remove stray distant ground/prop node ('Plane'), antenna wires ('Cables'),
+    // and oversized rigged pilot mesh ('metarig') which otherwise explode when cloned
+    for (const removeName of ['Plane', 'metarig', 'Cables', 'Cables_Cables_0']) {
+      const obj = rawScene.getObjectByName(removeName);
+      if (obj) obj.removeFromParent();
     }
     const skinnedToRemove: THREE.Object3D[] = [];
     rawScene.traverse((obj) => {
@@ -332,11 +374,37 @@ export class AssetManager {
     if (helixMesh instanceof THREE.Mesh && helixMesh.geometry) {
       helixMesh.geometry = helixMesh.geometry.clone();
       helixMesh.geometry.computeBoundingBox();
+      const bbox = helixMesh.geometry.boundingBox;
+      const posAttr = helixMesh.geometry.attributes.position as THREE.BufferAttribute | undefined;
+
+      // For a 3-bladed propeller, AABB center is off-axis! Use the spinner-tip vertices
+      // (z near min.z) to find the exact geometric shaft center so the propeller spins dead-straight.
       const propCenter = new THREE.Vector3();
-      helixMesh.geometry.boundingBox?.getCenter(propCenter);
+      if (bbox && posAttr) {
+        let tipX = 0;
+        let tipY = 0;
+        let tipCount = 0;
+        const tipZCut = bbox.min.z + 0.35;
+        for (let i = 0; i < posAttr.count; i++) {
+          if (posAttr.getZ(i) < tipZCut) {
+            tipX += posAttr.getX(i);
+            tipY += posAttr.getY(i);
+            tipCount++;
+          }
+        }
+        if (tipCount > 0) {
+          propCenter.set(tipX / tipCount, tipY / tipCount, (bbox.min.z + bbox.max.z) * 0.5);
+        } else {
+          bbox.getCenter(propCenter);
+        }
+      } else {
+        bbox?.getCenter(propCenter);
+      }
+
       helixMesh.geometry.translate(-propCenter.x, -propCenter.y, -propCenter.z);
       helixMesh.position.add(propCenter);
       helixMesh.userData.isPropeller = true;
+      helixMesh.userData.propAxis = 'z';
     }
 
     rawScene.updateMatrixWorld(true);
@@ -402,6 +470,62 @@ export class AssetManager {
 
     const wrapper = new THREE.Group();
     wrapper.name = 'normalized_missile';
+    wrapper.add(inner);
+    return wrapper;
+  }
+
+  private normalizeGroundStructure(
+    rawScene: THREE.Group,
+    targetSize: number,
+    scaleByHeight: boolean
+  ): THREE.Group {
+    rawScene.updateMatrixWorld(true);
+    const box = new THREE.Box3().setFromObject(rawScene);
+    const size = new THREE.Vector3();
+    const center = new THREE.Vector3();
+    box.getSize(size);
+    box.getCenter(center);
+
+    const refDim = scaleByHeight ? Math.max(size.y, 0.001) : Math.max(size.x, size.z, 0.001);
+    const scale = targetSize / refDim;
+
+    // Center X/Z at origin and snap base cleanly to y = 0
+    rawScene.position.set(-center.x, -box.min.y, -center.z);
+
+    const wrapper = new THREE.Group();
+    wrapper.name = 'normalized_structure';
+    const scaled = new THREE.Group();
+    scaled.add(rawScene);
+    scaled.scale.setScalar(scale);
+    wrapper.add(scaled);
+    return wrapper;
+  }
+
+  private normalizeHeavyBomber(rawScene: THREE.Group, targetSpan: number): THREE.Group {
+    rawScene.updateMatrixWorld(true);
+    const box = new THREE.Box3().setFromObject(rawScene);
+    const size = new THREE.Vector3();
+    const center = new THREE.Vector3();
+    box.getSize(size);
+    box.getCenter(center);
+
+    const maxHoriz = Math.max(size.x, size.z, 0.001);
+    const scale = targetSpan / maxHoriz;
+
+    const inner = new THREE.Group();
+    rawScene.position.sub(center);
+    inner.add(rawScene);
+    inner.scale.setScalar(scale);
+
+    // If fuselage is along X instead of Z, rotate 90 deg so wingspan aligns with X and nose along +Z
+    if (size.z > size.x * 1.15) {
+      // Already elongated along Z (or wingspan along X)
+    } else if (size.x > size.z * 1.15) {
+      // Wingspan along X, fuselage along Z — standard orientation
+    }
+
+    const wrapper = new THREE.Group();
+    wrapper.name = 'normalized_tu95';
     wrapper.add(inner);
     return wrapper;
   }

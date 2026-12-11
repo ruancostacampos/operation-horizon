@@ -19,15 +19,62 @@ export class InputManager {
   private pauseQueued = false;
   private wheelThrottleDelta = 0;
   private prevGamepadButtons = new Set<number>();
+  private mouseSteerEnabled = false;
+  private flightActive = false;
+  private mousePitch = 0;
+  private mouseRoll = 0;
+  private lockCanvas: HTMLCanvasElement | null = null;
 
   constructor() {
+    try {
+      this.mouseSteerEnabled = localStorage.getItem('op_horizon_mouse_steer') === '1';
+    } catch {
+      // ignore storage restrictions
+    }
     window.addEventListener('keydown', this.onKeyDown, { passive: false });
     window.addEventListener('keyup', this.onKeyUp);
     window.addEventListener('mousedown', this.onMouseDown);
     window.addEventListener('mouseup', this.onMouseUp);
+    window.addEventListener('mousemove', this.onMouseMove);
     window.addEventListener('contextmenu', this.onContextMenu);
     window.addEventListener('wheel', this.onWheel, { passive: true });
     window.addEventListener('blur', this.onBlur);
+  }
+
+  public isMouseSteerEnabled(): boolean {
+    return this.mouseSteerEnabled;
+  }
+
+  public setMouseSteerEnabled(enabled: boolean): void {
+    this.mouseSteerEnabled = enabled;
+    this.mousePitch = 0;
+    this.mouseRoll = 0;
+    try {
+      localStorage.setItem('op_horizon_mouse_steer', enabled ? '1' : '0');
+    } catch {
+      // ignore
+    }
+    if (!enabled && document.pointerLockElement) {
+      document.exitPointerLock?.();
+    } else if (enabled && this.flightActive && this.lockCanvas) {
+      this.lockCanvas.requestPointerLock?.();
+    }
+  }
+
+  public setFlightActive(active: boolean, canvas?: HTMLCanvasElement): void {
+    this.flightActive = active;
+    if (canvas) this.lockCanvas = canvas;
+    this.mousePitch = 0;
+    this.mouseRoll = 0;
+    document.body.classList.toggle('in-flight', active);
+
+    if (active) {
+      if (this.mouseSteerEnabled && this.lockCanvas) {
+        this.lockCanvas.requestPointerLock?.();
+      }
+    } else if (document.pointerLockElement) {
+      document.exitPointerLock?.();
+    }
   }
 
   private isMenuTarget(target: EventTarget | null): boolean {
@@ -62,6 +109,9 @@ export class InputManager {
 
   private readonly onMouseDown = (e: MouseEvent): void => {
     if (this.isMenuTarget(e.target)) return;
+    if (this.flightActive && this.mouseSteerEnabled && !document.pointerLockElement && this.lockCanvas) {
+      this.lockCanvas.requestPointerLock?.();
+    }
     if (e.button === 0) {
       this.mouseLeftHeld = true;
     } else if (e.button === 2) {
@@ -69,6 +119,19 @@ export class InputManager {
     } else if (e.button === 1) {
       e.preventDefault();
       this.cycleTargetQueued = true;
+    }
+  };
+
+  private readonly onMouseMove = (e: MouseEvent): void => {
+    if (!this.flightActive || !this.mouseSteerEnabled) return;
+    if (document.pointerLockElement) {
+      this.mouseRoll = clamp(this.mouseRoll + e.movementX * 0.0055, -1, 1);
+      this.mousePitch = clamp(this.mousePitch + e.movementY * 0.0055, -1, 1);
+    } else {
+      const nx = (e.clientX / Math.max(1, window.innerWidth)) * 2 - 1;
+      const ny = (e.clientY / Math.max(1, window.innerHeight)) * 2 - 1;
+      this.mouseRoll = Math.abs(nx) < 0.06 ? 0 : clamp(nx * 1.15, -1, 1);
+      this.mousePitch = Math.abs(ny) < 0.06 ? 0 : clamp(ny * 1.15, -1, 1);
     }
   };
 
@@ -117,7 +180,20 @@ export class InputManager {
     if (this.keys.has('KeyE')) yaw -= 1;
 
     if (this.keys.has('ShiftLeft') || this.keys.has('ShiftRight')) throttleDelta += 1;
-    if (this.keys.has('ControlLeft') || this.keys.has('ControlRight')) throttleDelta -= 1;
+    // Z = browser-safe Airbrake / Decelerate (avoids Ctrl+W / Ctrl+S browser shortcuts!)
+    if (this.keys.has('KeyZ')) throttleDelta -= 1;
+
+    if (this.mouseSteerEnabled && this.flightActive) {
+      roll = clamp(roll + this.mouseRoll, -1, 1);
+      pitch = clamp(pitch + this.mousePitch, -1, 1);
+      if (document.pointerLockElement) {
+        // Gentle self-centering decay in pointer-lock mode
+        this.mouseRoll *= 0.88;
+        this.mousePitch *= 0.88;
+        if (Math.abs(this.mouseRoll) < 0.01) this.mouseRoll = 0;
+        if (Math.abs(this.mousePitch) < 0.01) this.mousePitch = 0;
+      }
+    }
 
     if (this.wheelThrottleDelta !== 0) {
       throttleDelta += clamp(this.wheelThrottleDelta * 3, -2, 2);

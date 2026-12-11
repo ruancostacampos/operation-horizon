@@ -1,5 +1,15 @@
 import * as THREE from 'three';
 
+export type AwacsVoiceKey =
+  | 'awacs_m01_intro'
+  | 'awacs_m01_fuel_depot'
+  | 'awacs_m01_ground_clear'
+  | 'awacs_m01_phase2_fighters'
+  | 'awacs_m01_watch_six'
+  | 'awacs_m01_fighters_down'
+  | 'awacs_m01_phase3_bomber'
+  | 'awacs_m01_victory';
+
 type CockpitVoiceKey =
   | 'pull_up'
   | 'missile_alert'
@@ -42,6 +52,11 @@ export class AudioManager {
 
   // New cockpit radio voice buffers (8 processed OGG clips)
   private readonly voiceBuffers = new Map<CockpitVoiceKey, AudioBuffer>();
+  // Dedicated AWACS Skywatch mission radio buffers & sequential queue
+  private readonly awacsBuffers = new Map<AwacsVoiceKey, AudioBuffer>();
+  private awacsQueue: Array<{ key: AwacsVoiceKey; onStart?: (durationMs: number) => void }> = [];
+  private activeAwacsSource: AudioBufferSourceNode | null = null;
+  private awacsQueueTimer: number | null = null;
 
   // Single-channel priority voice system (Ace Combat "Betty" avionics style)
   private activeVoiceSource: AudioBufferSourceNode | null = null;
@@ -302,7 +317,18 @@ export class AudioManager {
       'aircraft_lost',
     ];
 
-    const [engineBuf, cannonBuf, launchBuf, explosionBuf, stallBuf, lockToneBuf, ...voices] = await Promise.all([
+    const awacsKeys: AwacsVoiceKey[] = [
+      'awacs_m01_intro',
+      'awacs_m01_fuel_depot',
+      'awacs_m01_ground_clear',
+      'awacs_m01_phase2_fighters',
+      'awacs_m01_watch_six',
+      'awacs_m01_fighters_down',
+      'awacs_m01_phase3_bomber',
+      'awacs_m01_victory',
+    ];
+
+    const [engineBuf, cannonBuf, launchBuf, explosionBuf, stallBuf, lockToneBuf, ...restVoices] = await Promise.all([
       loadOne('/audio/engine_loop.ogg'),
       loadOne('/audio/cannon_fire.ogg'),
       loadOne('/audio/missile_fire.ogg'),
@@ -310,6 +336,7 @@ export class AudioManager {
       loadOne('/audio/stall-alert.mp3'),
       loadOne('/audio/lock_tone.ogg'),
       ...voiceKeys.map((k) => loadOne(`/audio/${k}.ogg`)),
+      ...awacsKeys.map((k) => loadOne(`/audio/awacs/${k}.ogg`)),
     ]);
 
     this.engineBuffer = engineBuf;
@@ -320,11 +347,18 @@ export class AudioManager {
     this.lockToneBuffer = lockToneBuf;
 
     voiceKeys.forEach((key, idx) => {
-      const buf = voices[idx];
+      const buf = restVoices[idx];
       if (buf) this.voiceBuffers.set(key, buf);
+    });
+    awacsKeys.forEach((key, idx) => {
+      const buf = restVoices[voiceKeys.length + idx];
+      if (buf) this.awacsBuffers.set(key, buf);
     });
 
     this.buffersLoading = false;
+    if (this.awacsQueue.length > 0 && !this.activeAwacsSource) {
+      this.pumpAwacsQueue();
+    }
 
     if (this.engineBuffer) {
       this.startSampledEngineLoop();
@@ -484,6 +518,82 @@ export class AudioManager {
       }
     };
     return true;
+  }
+
+  public queueAwacsRadio(
+    key: AwacsVoiceKey,
+    onStart?: (durationMs: number) => void,
+    interrupt = false
+  ): void {
+    this.init();
+    if (interrupt) {
+      this.clearAwacsQueue();
+    }
+    this.awacsQueue.push({ key, onStart });
+    if (!this.activeAwacsSource && this.awacsQueueTimer === null) {
+      this.pumpAwacsQueue();
+    }
+  }
+
+  public clearAwacsQueue(): void {
+    this.awacsQueue = [];
+    if (this.awacsQueueTimer !== null) {
+      window.clearTimeout(this.awacsQueueTimer);
+      this.awacsQueueTimer = null;
+    }
+    if (this.activeAwacsSource) {
+      try {
+        this.activeAwacsSource.stop();
+        this.activeAwacsSource.disconnect();
+      } catch {
+        // ignore
+      }
+      this.activeAwacsSource = null;
+    }
+  }
+
+  private pumpAwacsQueue(): void {
+    if (this.activeAwacsSource || this.awacsQueue.length === 0) return;
+    if (!this.ctx || !this.alertBusGain || this.muted) {
+      this.awacsQueue = [];
+      return;
+    }
+
+    const next = this.awacsQueue[0];
+    const buf = this.awacsBuffers.get(next.key);
+    if (!buf) {
+      // Wait for buffers if still loading; otherwise show subtitle immediately & skip
+      if (this.buffersLoading) return;
+      this.awacsQueue.shift();
+      next.onStart?.(3500);
+      this.awacsQueueTimer = window.setTimeout(() => {
+        this.awacsQueueTimer = null;
+        this.pumpAwacsQueue();
+      }, 3600);
+      return;
+    }
+
+    this.awacsQueue.shift();
+    const src = this.ctx.createBufferSource();
+    src.buffer = buf;
+    const gain = this.ctx.createGain();
+    gain.gain.value = 0.86;
+    src.connect(gain);
+    gain.connect(this.alertBusGain);
+
+    this.activeAwacsSource = src;
+    next.onStart?.(Math.ceil(buf.duration * 1000) + 350);
+    src.start();
+
+    src.onended = () => {
+      if (this.activeAwacsSource === src) {
+        this.activeAwacsSource = null;
+        this.awacsQueueTimer = window.setTimeout(() => {
+          this.awacsQueueTimer = null;
+          this.pumpAwacsQueue();
+        }, 320);
+      }
+    };
   }
 
   private stopActiveVoice(): void {
@@ -660,6 +770,10 @@ export class AudioManager {
       this.playVoice('pull_up', 0.92);
       this.setStallAlert(false);
     } else {
+      // Stop pull_up warning immediately once the pilot climbs back out of danger
+      if (this.activeVoicePriority === 8) {
+        this.stopActiveVoice();
+      }
       this.missileBeepCooldown = 0;
       this.setStallAlert(isStalling);
     }
@@ -895,6 +1009,42 @@ export class AudioManager {
   }
 
   private lastMenuMoveMs = 0;
+  private lastTelemetryMs = 0;
+
+  /**
+   * Subtle high-tech digital telemetry decode burst (AC7 MFD data-scramble sound):
+   * 5 ultra-short, soft sine micro-pulses sweeping upward over ~160ms.
+   */
+  public playMenuTelemetryScramble(): void {
+    this.init();
+    if (!this.ctx || !this.masterGain || this.muted) return;
+    const nowMs = performance.now();
+    if (nowMs - this.lastTelemetryMs < 140) return;
+    this.lastTelemetryMs = nowMs;
+
+    const now = this.ctx.currentTime;
+    const filter = this.ctx.createBiquadFilter();
+    filter.type = 'bandpass';
+    filter.frequency.value = 1850;
+    filter.Q.value = 1.2;
+    filter.connect(this.masterGain);
+
+    const freqs = [1180, 1480, 1320, 1760, 2040];
+    for (let i = 0; i < freqs.length; i++) {
+      const t0 = now + i * 0.032;
+      const osc = this.ctx.createOscillator();
+      osc.type = 'sine';
+      osc.frequency.setValueAtTime(freqs[i], t0);
+      const gain = this.ctx.createGain();
+      gain.gain.setValueAtTime(0.001, t0);
+      gain.gain.linearRampToValueAtTime(0.055, t0 + 0.004);
+      gain.gain.exponentialRampToValueAtTime(0.001, t0 + 0.026);
+      osc.connect(gain);
+      gain.connect(filter);
+      osc.start(t0);
+      osc.stop(t0 + 0.03);
+    }
+  }
 
   public playMenuMove(): void {
     this.init();

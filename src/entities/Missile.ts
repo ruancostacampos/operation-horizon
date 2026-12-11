@@ -6,7 +6,7 @@ export class Missile {
   public readonly ownerFaction: Faction;
   public target: Entity | null;
   public readonly velocity = new THREE.Vector3();
-  public readonly speed: number;
+  public speed: number;
   public readonly damage: number;
   public readonly blastRadius = 15;
   public life: number;

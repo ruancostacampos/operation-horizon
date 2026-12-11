@@ -2,6 +2,7 @@ import * as THREE from 'three';
 import { Entity } from '../entities/Entity';
 import { PlayerJet } from '../entities/PlayerJet';
 import { EnemyJet } from '../entities/EnemyJet';
+import { GroundTarget } from '../entities/GroundTarget';
 import { Missile } from '../entities/Missile';
 import { AudioManager } from '../core/AudioManager';
 import { AssetManager } from '../core/AssetManager';
@@ -261,6 +262,20 @@ export class WeaponSystem {
     this.scene.add(missile.mesh);
     this.activeMissiles.push(missile);
     this.audio.playMissileFire(0.5, 0.55);
+  }
+
+  public spawnSamMissile(site: GroundTarget, target: PlayerJet): void {
+    if (!site.isAlive || !target.isAlive) return;
+    const origin = site.position.clone().add(new THREE.Vector3(0, 14, 0));
+    const dir = target.position.clone().sub(origin).normalize();
+    const launchQuat = new THREE.Quaternion().setFromUnitVectors(new THREE.Vector3(0, 0, 1), dir);
+    const modelMesh = this.assets.getModel('aim9_missile');
+    const missile = new Missile(origin, launchQuat, target, 'enemy', modelMesh);
+    // Slower SAM missile speed for Mission 01 introductory balance
+    missile.speed = 235;
+    this.scene.add(missile.mesh);
+    this.activeMissiles.push(missile);
+    this.audio.playMissileFire(0.42, 0.4);
   }
 
   public tryDeployFlares(player: PlayerJet): boolean {
