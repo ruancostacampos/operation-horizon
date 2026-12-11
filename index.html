@@ -3,7 +3,7 @@
   <head>
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-    <title>ACE WEB 3D — Combate Aéreo Tático</title>
+    <title>OPERATION HORIZON — Combate Aéreo Tático</title>
     <link rel="preconnect" href="https://fonts.googleapis.com" />
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
     <link
@@ -16,9 +16,10 @@
 
     <!-- HUD Aeronáutico Unificado — Identidade Ace Combat 7 -->
     <div id="hud-layer" class="hidden">
+      <div id="hud-visor-rig">
       <!-- 1. Mission Information & Flight Data (Topo Esquerdo — Moldura Parcial) -->
       <div id="hud-top-left" class="ac-module ac-frame-tl">
-        <div class="ac-module-tag">OP // IRON SKY</div>
+        <div class="ac-module-tag">OP // HORIZON</div>
         <div class="ac-telemetry-row">
           <span class="ac-key">TIME</span>
           <span id="hud-mission-timer" class="ac-val">00:00:00</span>
@@ -110,7 +111,7 @@
         </div>
         <div class="ac-gauge-body">
           <div class="ac-gauge-header">
-            <span class="ac-gauge-label">SPD</span>
+            <span class="ac-gauge-label">SPEED</span>
             <span class="ac-gauge-unit">KTS</span>
           </div>
           <div class="ac7-pentagon-wrap left-pointer">
@@ -151,13 +152,13 @@
       <!-- Status Banner -->
       <div id="hud-status-banner" class="hidden"></div>
 
-      <!-- 7. Tactical Radar (Inferior Esquerdo — Moldura Parcial + Canvas 2D) -->
+      <!-- 7. Tactical Radar (Inferior Esquerdo — Canvas 2D estilo AC7) -->
       <div id="hud-radar-container" class="ac-radar-module">
         <div class="ac-radar-header">
           <span>RDR // TACTICAL</span>
           <span class="ac-radar-range">4.0KM</span>
         </div>
-        <canvas id="hud-radar" class="ac7-radar-screen" width="188" height="188"></canvas>
+        <canvas id="hud-radar" class="ac7-radar-screen" width="236" height="236"></canvas>
       </div>
 
       <!-- 8. Weapons Status (Inferior Direito — Moldura Parcial + Silhueta SVG) -->
@@ -185,17 +186,17 @@
         <div class="ac-divider"></div>
 
         <div class="ac7-aircraft-status">
-          <svg id="hud-msl-tube-1" class="ac7-msl-svg ready" viewBox="0 0 18 60" width="15" height="50">
+          <svg id="hud-msl-tube-1" class="ac7-msl-svg ready" viewBox="0 0 18 60" width="17" height="58">
             <polygon points="9,2 14,14 12,14 12,48 16,55 12,55 9,52 6,55 2,55 6,48 6,14 4,14" />
           </svg>
 
-          <svg id="hud-plane-silhouette" class="ac7-plane-svg" viewBox="0 0 80 80" width="64" height="64">
+          <svg id="hud-plane-silhouette" class="ac7-plane-svg" viewBox="0 0 80 80" width="78" height="78">
             <polygon
               points="40,4 44,18 46,30 74,46 74,52 46,44 45,60 58,69 58,74 43,69 40,75 37,69 22,74 22,69 35,60 34,44 6,52 6,46 34,30 36,18"
             />
           </svg>
 
-          <svg id="hud-msl-tube-2" class="ac7-msl-svg ready" viewBox="0 0 18 60" width="15" height="50">
+          <svg id="hud-msl-tube-2" class="ac7-msl-svg ready" viewBox="0 0 18 60" width="17" height="58">
             <polygon points="9,2 14,14 12,14 12,48 16,55 12,55 9,52 6,55 2,55 6,48 6,14 4,14" />
           </svg>
         </div>
@@ -205,6 +206,7 @@
 
       <!-- Feed de Combate (Topo Direito) -->
       <div id="hud-kill-feed"></div>
+      </div>
 
       <!-- 9. Target Identification (Marcadores Projetados 3D -> 2D) -->
       <div id="hud-markers-layer"></div>
@@ -214,134 +216,97 @@
     <div id="cinematic-overlay" class="hidden">
       <div class="letterbox-bar top"></div>
       <div class="cinematic-banner">
-        <div class="cinematic-sub">OPERATION IRON SKY // ALL TARGETS DESTROYED</div>
+        <div class="cinematic-sub">OPERATION HORIZON // ALL TARGETS DESTROYED</div>
         <div class="cinematic-title">MISSION ACCOMPLISHED</div>
       </div>
       <div class="letterbox-bar bottom"></div>
     </div>
 
-    <!-- Menus: Briefing / Hangar / Pausa / Debriefing — Modo 2: Ciano Holográfico AC7 -->
+    <!-- Menus: STANDBY (Hangar Flutuante Transparente AC7) / Pausa / Debriefing -->
     <div id="menu-overlay" class="hangar-mode">
-      <div id="menu-briefing" class="hangar-layout">
-        <!-- Coluna Esquerda: Título + Navegação vertical (.ac7-vertical-rail) + Descrição -->
-        <div class="hangar-left-col">
-          <div class="hangar-top-badge">
-            <div class="ac7-bracket-tag">[ STRATCOM // OPERATION IRON SKY ]</div>
-            <h1 id="hangar-secret-title" class="ac7-os-glow">ACE WEB 3D</h1>
-            <div class="hangar-tabs">
-              <button id="tab-hangar" class="os-tab active" type="button">[ HANGAR / SORTIE ]</button>
-              <button id="tab-briefing" class="os-tab" type="button">[ MISSION BRIEFING ]</button>
-            </div>
-            <div class="bgm-control-bar">
-              <button id="btn-bgm-mute" class="bgm-mute-btn" type="button">BGM: ON</button>
-              <input id="slider-bgm-vol" class="bgm-slider" type="range" min="0" max="100" value="32" />
-              <span id="label-bgm-vol" class="bgm-vol-val">32%</span>
-            </div>
-          </div>
+      <div id="menu-briefing" class="standby-screen">
+        <!-- Camada de vinheta cromática assimétrica entre o canvas 3D e a UI do menu -->
+        <div id="hangar-color-vignette" class="hangar-color-vignette"></div>
 
-          <!-- Painel Esquerdo do Hangar: SELECT AIRCRAFT + SELECT SP WEAPON -->
-          <div id="view-hangar-left" class="hangar-nav-stack">
-            <div class="os-section-header ac7-os-glow">SELECT AIRCRAFT</div>
-            <div id="aircraft-rail" class="ac7-vertical-rail" style="--rail-cursor-y: 12%">
-              <button id="btn-plane-a26" class="ac7-list-item active" type="button">
-                <span class="cat-badge attacker">ATT</span>
-                <div class="item-text">
-                  <strong>DOUGLAS A-26 INVADER</strong>
-                  <span>Twin-Engine Heavy Attacker</span>
-                </div>
-              </button>
-              <button id="btn-plane-soviet" class="ac7-list-item" type="button">
-                <span class="cat-badge fighter">FTR</span>
-                <div class="item-text">
-                  <strong>CAÇA SOVIÉTICO WWII</strong>
-                  <span>Agile Air Superiority Fighter</span>
-                </div>
-              </button>
-            </div>
-
-            <div class="os-section-header ac7-os-glow" style="margin-top: 16px">SELECT SP WEAPON</div>
-            <div id="weapon-rail" class="ac7-vertical-rail" style="--rail-cursor-y: 8%">
-              <button id="btn-msl-std" class="ac7-list-item active" type="button" data-msl="MSL">
-                <span class="cat-badge multirole">MSL</span>
-                <div class="item-text">
-                  <div class="msl-head">
-                    <strong>MSL — STANDARD (1x)</strong>
-                    <span class="badge-unlocked">EQUIPADO</span>
-                  </div>
-                  <span>Trava e dispara 1 alvo por vez.</span>
-                </div>
-              </button>
-
-              <button id="btn-msl-2aam" class="ac7-list-item locked" type="button" data-msl="2AAM" disabled>
-                <span class="cat-badge multirole">2AAM</span>
-                <div class="item-text">
-                  <div class="msl-head">
-                    <strong>2AAM — DUAL LOCK (2x)</strong>
-                    <span class="badge-locked">BLOQUEADO</span>
-                  </div>
-                  <span>Trava e dispara 2 mísseis simultâneos.</span>
-                </div>
-              </button>
-
-              <button id="btn-msl-4aam" class="ac7-list-item locked" type="button" data-msl="4AAM" disabled>
-                <span class="cat-badge fighter">4AAM</span>
-                <div class="item-text">
-                  <div class="msl-head">
-                    <strong>4AAM — QUAD LOCK (4x)</strong>
-                    <span class="badge-locked">BLOQUEADO</span>
-                  </div>
-                  <span>Trava e dispara 4 mísseis simultâneos.</span>
-                </div>
-              </button>
-            </div>
-
-            <p id="hangar-plane-desc" class="hangar-flavor-desc">
-              Bombardeiro leve bimotor de ataque ao solo com blindagem reforçada e alta estabilidade em mergulhos.
-            </p>
-          </div>
-
-          <!-- Painel Esquerdo do Briefing Tático -->
-          <div id="view-briefing-left" class="briefing-col hidden">
-            <div class="briefing-block">
-              <div class="ac7-bracket-tag">[ OPERATION NAME ]</div>
-              <div class="briefing-val ac7-os-glow">OPERATION IRON SKY</div>
-            </div>
-            <div class="briefing-block">
-              <div class="ac7-bracket-tag">[ OPERATION OBJECTIVE ]</div>
-              <div class="briefing-val">Neutralizar a patrulha aérea hostil e destruir os 6 alvos terrestres estratégicos (TGT) da base militar inimiga.</div>
-            </div>
-            <div class="briefing-block">
-              <div class="ac7-bracket-tag">[ DATE / TIME ]</div>
-              <div class="briefing-val">10.Dec.2026 1500</div>
-            </div>
-            <div class="briefing-block">
-              <div class="ac7-bracket-tag">[ AREA ]</div>
-              <div class="briefing-val">IRON VALLEY AIRBASE // 0°28'18"S 45°34'15"W</div>
-            </div>
-            <div class="briefing-block">
-              <div class="ac7-bracket-tag">[ SKY CONDITIONS ]</div>
-              <div class="briefing-val">CLEAR DAYLIGHT • SCATTERED CUMULUS</div>
-            </div>
-          </div>
+        <!-- Linha vertical luminosa contínua na esquerda (left: 9%) -->
+        <div class="standby-spine">
+          <div id="standby-amber-marker" class="standby-amber-marker"></div>
         </div>
 
-        <!-- Coluna Direita: Especificações 6 barras (L invertido) + Ammo + Decolar -->
-        <div class="hangar-panel menu-card">
-          <div class="os-crosshair tl"></div>
-          <div class="os-crosshair tr"></div>
-          <div class="os-crosshair bl"></div>
-          <div class="os-crosshair br"></div>
+        <!-- Topo Esquerdo: Título da Operação -->
+        <div class="standby-header">
+          <div class="standby-kicker">[ STRATCOM // TACTICAL SORTIE ]</div>
+          <h1 id="hangar-secret-title" class="standby-game-title">OPERATION HORIZON</h1>
+        </div>
 
-          <!-- Vista Hangar Direita -->
-          <div id="view-hangar-right">
-            <div class="plane-header-row">
-              <div>
-                <div id="hangar-plane-name" class="specs-title ac7-os-glow">DOUGLAS A-26 INVADER</div>
-                <div id="hangar-plane-role" class="ac7-bracket-tag">[ ATTACK / HEAVY FIGHTER • SKIN:01 ]</div>
-              </div>
-            </div>
+        <!-- Coluna Esquerda Flutuante Transparente: Menu STANDBY -->
+        <div class="standby-left">
+          <div id="standby-section-title" class="standby-section-title">STANDBY</div>
 
-            <div class="ac7-bracket-tag" style="margin: 12px 0 8px">[ AIRCRAFT SPECIFICATIONS ]</div>
+          <!-- Nível 1: STANDBY -->
+          <div id="menu-level-root" class="standby-nav-list">
+            <button id="btn-start" class="standby-item active" type="button" disabled>
+              <span class="standby-item-label">CARREGANDO MODELOS 3D...</span>
+            </button>
+            <button id="btn-open-aircraft" class="standby-item" type="button">
+              <span class="standby-item-label">SELECT AIRCRAFT</span>
+              <span id="summary-aircraft" class="standby-item-meta">A-26 INVADER</span>
+            </button>
+            <button id="btn-open-weapon" class="standby-item" type="button">
+              <span class="standby-item-label">SELECT SP WEAPON</span>
+              <span id="summary-weapon" class="standby-item-meta">MSL (1x)</span>
+            </button>
+          </div>
+
+          <!-- Nível 2A: SELECT AIRCRAFT -->
+          <div id="menu-level-aircraft" class="standby-nav-list hidden">
+            <button id="btn-plane-a26" class="standby-item active" type="button">
+              <span class="cat-badge attacker">ATT</span>
+              <span class="standby-item-label">DOUGLAS A-26 INVADER</span>
+            </button>
+            <button id="btn-plane-soviet" class="standby-item" type="button">
+              <span class="cat-badge fighter">FTR</span>
+              <span class="standby-item-label">CAÇA SOVIÉTICO WWII</span>
+            </button>
+            <button id="btn-back-aircraft" class="standby-item standby-back" type="button">
+              <span class="standby-item-label">&larr; BACK TO STANDBY</span>
+            </button>
+          </div>
+
+          <!-- Nível 2B: SELECT SP WEAPON -->
+          <div id="menu-level-weapon" class="standby-nav-list hidden">
+            <button id="btn-msl-std" class="standby-item active" type="button" data-msl="MSL">
+              <span class="cat-badge multirole">MSL</span>
+              <span class="standby-item-label">MSL — STANDARD (1x)</span>
+              <span class="badge-unlocked">EQUIPADO</span>
+            </button>
+            <button id="btn-msl-2aam" class="standby-item locked" type="button" data-msl="2AAM" disabled>
+              <span class="cat-badge multirole">2AAM</span>
+              <span class="standby-item-label">2AAM — DUAL LOCK (2x)</span>
+              <span class="badge-locked">BLOQUEADO</span>
+            </button>
+            <button id="btn-msl-4aam" class="standby-item locked" type="button" data-msl="4AAM" disabled>
+              <span class="cat-badge fighter">4AAM</span>
+              <span class="standby-item-label">4AAM — QUAD LOCK (4x)</span>
+              <span class="badge-locked">BLOQUEADO</span>
+            </button>
+            <button id="btn-back-weapon" class="standby-item standby-back" type="button">
+              <span class="standby-item-label">&larr; BACK TO STANDBY</span>
+            </button>
+          </div>
+
+          <p id="hangar-plane-desc" class="standby-desc">
+            Bombardeiro leve bimotor de ataque ao solo com blindagem reforçada e suporte para até 4 mísseis sob as asas.
+          </p>
+        </div>
+
+        <!-- Lado Direito Transparente (Sem Caixas): Specs da Aeronave + Specs da Arma Lado a Lado -->
+        <div class="standby-right">
+          <div class="standby-spec-col">
+            <div id="hangar-plane-name" class="standby-col-title">DOUGLAS A-26 INVADER</div>
+            <div id="hangar-plane-role" class="ac7-bracket-tag">[ ATTACK / HEAVY • SKIN:01 ]</div>
+
+            <div class="ac7-bracket-tag standby-subtag">[ AIRCRAFT SPECIFICATIONS ]</div>
             <div class="specs-bars six-bars">
               <div class="spec-row"><span>SPEED</span><div class="spec-bar"><div id="spec-spd" style="width: 78%"></div></div><span class="spec-cap">┘</span></div>
               <div class="spec-row"><span>MOBILITY</span><div class="spec-bar"><div id="spec-mob" style="width: 72%"></div></div><span class="spec-cap">┘</span></div>
@@ -351,8 +316,8 @@
               <div class="spec-row"><span>DEFENSE</span><div class="spec-bar"><div id="spec-arm" style="width: 88%"></div></div><span class="spec-cap">┘</span></div>
             </div>
 
-            <div class="ac7-bracket-tag" style="margin: 14px 0 6px">[ WEAPONS AMMO ]</div>
-            <div class="ammo-grid">
+            <div class="ac7-bracket-tag standby-subtag">[ WEAPONS AMMO ]</div>
+            <div class="standby-ammo-grid">
               <div><span>GUN</span><strong>800</strong></div>
               <div><span>MSL</span><strong id="hangar-ammo-msl">24</strong></div>
               <div><span>FLR</span><strong>06</strong></div>
@@ -360,28 +325,38 @@
             </div>
           </div>
 
-          <!-- Vista Briefing Direita: Contagem Tabular de Inimigos -->
-          <div id="view-briefing-right" class="hidden">
-            <div class="ac7-bracket-tag">[ ALL ENEMIES ]</div>
-            <div class="enemy-count-table">
-              <div><span>AIR(TGT):</span><strong>4(4)</strong></div>
-              <div><span>GROUND(TGT):</span><strong>6(6)</strong></div>
-              <div><span>NAVAL(TGT):</span><strong>0(0)</strong></div>
-              <div class="table-divider"></div>
-              <div class="total-row"><span>TOTAL:</span><strong>10(10)</strong></div>
+          <div class="standby-spec-col">
+            <div id="standby-wpn-title" class="standby-col-title">AIM-9 // MSL</div>
+            <div id="standby-wpn-role" class="ac7-bracket-tag">[ STANDARD MULTI-PURPOSE ]</div>
+
+            <div class="ac7-bracket-tag standby-subtag">[ WEAPON SPECIFICATIONS ]</div>
+            <div class="specs-bars six-bars">
+              <div class="spec-row"><span>POWER</span><div class="spec-bar"><div id="wspec-pow" style="width: 72%"></div></div><span class="spec-cap">┘</span></div>
+              <div class="spec-row"><span>HOMING</span><div class="spec-bar"><div id="wspec-hom" style="width: 76%"></div></div><span class="spec-cap">┘</span></div>
+              <div class="spec-row"><span>RANGE</span><div class="spec-bar"><div id="wspec-rng" style="width: 70%"></div></div><span class="spec-cap">┘</span></div>
+              <div class="spec-row"><span>MULTI-LOCK</span><div class="spec-bar"><div id="wspec-mlk" style="width: 25%"></div></div><span class="spec-cap">┘</span></div>
             </div>
-            <div class="ac7-bracket-tag" style="margin-top: 14px">[ COORDINATES ]</div>
-            <div class="briefing-coords">X=020.00  Y=620.00 // SECTOR ALPHA</div>
-          </div>
 
-          <div class="controls-grid compact" style="margin-top: 14px">
-            <div><kbd>W/S</kbd> Pitch • <kbd>A/D</kbd> Roll • <kbd>Q/E</kbd> Yaw</div>
-            <div><kbd>Shift/Ctrl</kbd> ou <kbd>Scroll</kbd> Vel • <kbd>X</kbd> Flares</div>
-            <div><kbd>Clique Esq / Espaço</kbd> M134 • <kbd>Clique Dir / F</kbd> Míssil • <kbd>R/Tab</kbd> Alvo</div>
+            <div class="ac7-bracket-tag standby-subtag">[ MISSION TARGETS ]</div>
+            <div class="standby-ammo-grid">
+              <div><span>AIR</span><strong>04</strong></div>
+              <div><span>GROUND</span><strong>06</strong></div>
+            </div>
           </div>
+        </div>
 
-          <div class="menu-actions">
-            <button id="btn-start" class="btn-primary" disabled>CARREGANDO MODELOS 3D...</button>
+        <!-- Rodapé Discreto de 1 Linha -->
+        <div class="standby-footer">
+          <div class="standby-keys">
+            <span>[W/S] NAVEGAR</span>
+            <span>[ENTER] SELECIONAR</span>
+            <span>[ESC] VOLTAR</span>
+            <span>[M] BGM</span>
+          </div>
+          <div class="standby-bgm-inline">
+            <button id="btn-bgm-mute" class="bgm-mute-btn" type="button">BGM: ON</button>
+            <input id="slider-bgm-vol" class="bgm-slider" type="range" min="0" max="100" value="32" />
+            <span id="label-bgm-vol" class="bgm-vol-val">32%</span>
           </div>
         </div>
       </div>

@@ -66,6 +66,7 @@ export class GameEngine {
   private readonly camera: THREE.PerspectiveCamera;
   private readonly composer: EffectComposer;
   private readonly bloomPass: UnrealBloomPass;
+  private readonly gradingPass: ShaderPass;
 
   private readonly assets = new AssetManager();
   private readonly input = new InputManager();
@@ -80,6 +81,7 @@ export class GameEngine {
 
   private player!: PlayerJet;
   private level!: LevelData;
+  private readonly hangarGroup = new THREE.Group();
   private selectedPlayerAircraft: AircraftModelKey = 'douglas_a26';
 
   private readonly cinematicOverlay: HTMLElement | null;
@@ -120,7 +122,8 @@ export class GameEngine {
     );
     this.composer.addPass(this.bloomPass);
     this.composer.addPass(new OutputPass());
-    this.composer.addPass(new ShaderPass(AC7ColorGradingShader));
+    this.gradingPass = new ShaderPass(AC7ColorGradingShader);
+    this.composer.addPass(this.gradingPass);
 
     this.particles = new ParticleSystem(this.scene);
     this.weapons = new WeaponSystem(this.scene, this.audio, this.particles, this.assets);
@@ -138,10 +141,15 @@ export class GameEngine {
       },
       onSecretUnlock: () => {
         this.audio.init();
-        this.audio.playTargetSwitch();
+        this.audio.playMenuConfirm();
       },
       onMusicVolumeChange: (vol) => this.audio.setMusicVolume(vol),
       onMusicMuteToggle: () => this.audio.toggleMusicMute(),
+      onMenuMove: () => this.audio.playMenuMove(),
+      onMenuConfirm: () => this.audio.playMenuConfirm(),
+      onMenuBack: () => this.audio.playMenuBack(),
+      onMenuLaunch: () => this.audio.playMenuLaunch(),
+      onMenuLocked: () => this.audio.playMenuLocked(),
     });
 
     const musicInit = this.audio.getMusicSettings();
@@ -169,9 +177,13 @@ export class GameEngine {
       this.menu.setLoadingState(true, `CARREGANDO MODELOS 3D (${pct}%)...`);
     });
 
+    this.buildHangarEnvironment();
+    this.scene.add(this.hangarGroup);
+
     this.spawnPlayerAircraft();
     this.loadLevel();
     this.mission.reset(false);
+    this.enterHangarMode();
     this.hud.setVisible(false);
     this.menu.setLoadingState(false);
     this.menu.syncState(this.mission.state);
@@ -180,6 +192,279 @@ export class GameEngine {
     this.initialized = true;
     this.lastTime = performance.now();
     this.loop(this.lastTime);
+  }
+
+  private createHangarFloorTexture(): THREE.CanvasTexture {
+    const canvas = document.createElement('canvas');
+    canvas.width = 1024;
+    canvas.height = 1024;
+    const ctx = canvas.getContext('2d')!;
+    const S = 1024;
+
+    // Desaturated neutral mid-gray concrete (AC7 hangar: grey stage so the blue UI owns the color)
+    ctx.fillStyle = '#5a5c5e';
+    ctx.fillRect(0, 0, S, S);
+
+    // Large soft damp / weathering blotches (wet concrete look)
+    for (let i = 0; i < 70; i++) {
+      const x = Math.random() * S;
+      const y = Math.random() * S;
+      const r = 40 + Math.random() * 170;
+      const dark = Math.random() > 0.35;
+      const g = ctx.createRadialGradient(x, y, 0, x, y, r);
+      const a = (0.06 + Math.random() * 0.14).toFixed(3);
+      g.addColorStop(0, dark ? `rgba(20,22,24,${a})` : `rgba(150,152,154,${a})`);
+      g.addColorStop(1, 'rgba(0,0,0,0)');
+      ctx.fillStyle = g;
+      ctx.fillRect(x - r, y - r, r * 2, r * 2);
+    }
+
+    // Fine aggregate grain
+    for (let i = 0; i < 26000; i++) {
+      const x = Math.random() * S;
+      const y = Math.random() * S;
+      const r = 1 + Math.random() * 2.2;
+      const v = Math.random() > 0.5 ? 200 : 25;
+      ctx.fillStyle = `rgba(${v},${v},${v},${(Math.random() * 0.07).toFixed(3)})`;
+      ctx.fillRect(x, y, r, r);
+    }
+
+    // Hairline cracks
+    ctx.lineCap = 'round';
+    for (let c = 0; c < 26; c++) {
+      let x = Math.random() * S;
+      let y = Math.random() * S;
+      let ang = Math.random() * Math.PI * 2;
+      ctx.strokeStyle = `rgba(18,19,20,${(0.25 + Math.random() * 0.3).toFixed(2)})`;
+      ctx.lineWidth = 0.8 + Math.random() * 1.2;
+      ctx.beginPath();
+      ctx.moveTo(x, y);
+      const segs = 6 + Math.floor(Math.random() * 10);
+      for (let s = 0; s < segs; s++) {
+        ang += (Math.random() - 0.5) * 1.1;
+        x += Math.cos(ang) * (10 + Math.random() * 22);
+        y += Math.sin(ang) * (10 + Math.random() * 22);
+        ctx.lineTo(x, y);
+      }
+      ctx.stroke();
+    }
+
+    // Concrete slab expansion joints (dark groove + light lip)
+    const slab = S / 2;
+    for (let p = 0; p <= S; p += slab) {
+      ctx.strokeStyle = 'rgba(14, 15, 16, 0.75)';
+      ctx.lineWidth = 3;
+      ctx.beginPath();
+      ctx.moveTo(p, 0);
+      ctx.lineTo(p, S);
+      ctx.moveTo(0, p);
+      ctx.lineTo(S, p);
+      ctx.stroke();
+      ctx.strokeStyle = 'rgba(190, 192, 194, 0.12)';
+      ctx.lineWidth = 1;
+      ctx.beginPath();
+      ctx.moveTo(p + 3, 0);
+      ctx.lineTo(p + 3, S);
+      ctx.moveTo(0, p + 3);
+      ctx.lineTo(S, p + 3);
+      ctx.stroke();
+    }
+
+    const tex = new THREE.CanvasTexture(canvas);
+    tex.wrapS = THREE.RepeatWrapping;
+    tex.wrapT = THREE.RepeatWrapping;
+    tex.repeat.set(9, 9);
+    tex.anisotropy = 8;
+    tex.colorSpace = THREE.SRGBColorSpace;
+    return tex;
+  }
+
+  private buildHangarEnvironment(): void {
+    this.hangarGroup.name = 'HangarEnvironment';
+
+    // Weathered damp grey concrete floor (slight wet sheen like AC7 hangar apron)
+    const floorTex = this.createHangarFloorTexture();
+    const floorMat = new THREE.MeshStandardMaterial({
+      map: floorTex,
+      color: 0xffffff,
+      roughness: 0.52,
+      metalness: 0.08,
+    });
+    const floor = new THREE.Mesh(new THREE.PlaneGeometry(180, 180), floorMat);
+    floor.rotation.x = -Math.PI / 2;
+    floor.position.y = 0;
+    this.hangarGroup.add(floor);
+
+    // Faded white painted taxi/bay guide lines (neutral, never competes with the blue UI)
+    const bayLineMat = new THREE.MeshStandardMaterial({
+      color: 0xd8d8d4,
+      roughness: 0.8,
+      metalness: 0.0,
+      transparent: true,
+      opacity: 0.2,
+    });
+    const bayHalfW = 7.4;
+    const bayHalfL = 6.8;
+    const lines: Array<[number, number, number, number]> = [
+      [0, -bayHalfL, bayHalfW * 2, 0.14],
+      [0, bayHalfL, bayHalfW * 2, 0.14],
+      [-bayHalfW, 0, 0.14, bayHalfL * 2],
+      [bayHalfW, 0, 0.14, bayHalfL * 2],
+    ];
+    for (const [x, z, w, l] of lines) {
+      const strip = new THREE.Mesh(new THREE.PlaneGeometry(w, l), bayLineMat);
+      strip.rotation.x = -Math.PI / 2;
+      strip.position.set(x, 0.015, z);
+      this.hangarGroup.add(strip);
+    }
+
+    // Neutral desaturated gunmetal structure dissolving into a grey industrial haze
+    const steelMat = new THREE.MeshStandardMaterial({
+      color: 0x3a3c3f,
+      roughness: 0.74,
+      metalness: 0.4,
+    });
+    const wallMat = new THREE.MeshStandardMaterial({
+      color: 0x2a2c2e,
+      roughness: 0.9,
+      metalness: 0.15,
+    });
+
+    // Distant enclosing walls so extremities stay dark & cool
+    const backWall = new THREE.Mesh(new THREE.PlaneGeometry(110, 38), wallMat);
+    backWall.position.set(0, 19, -30);
+    this.hangarGroup.add(backWall);
+
+    const leftWall = new THREE.Mesh(new THREE.PlaneGeometry(90, 38), wallMat);
+    leftWall.rotation.y = Math.PI / 2;
+    leftWall.position.set(-34, 19, -4);
+    this.hangarGroup.add(leftWall);
+
+    // Steel columns & roof truss girders in background
+    const colGeom = new THREE.BoxGeometry(0.9, 26, 0.9);
+    const beamGeom = new THREE.BoxGeometry(68, 0.65, 0.7);
+    const diagGeom = new THREE.BoxGeometry(0.28, 8.5, 0.28);
+    for (const z of [-24, -12, 0]) {
+      for (const x of [-24, 24]) {
+        const col = new THREE.Mesh(colGeom, steelMat);
+        col.position.set(x, 13, z);
+        this.hangarGroup.add(col);
+      }
+      const girder = new THREE.Mesh(beamGeom, steelMat);
+      girder.position.set(0, 18.5, z);
+      this.hangarGroup.add(girder);
+
+      const lowerChord = new THREE.Mesh(beamGeom, steelMat);
+      lowerChord.position.set(0, 16.2, z);
+      this.hangarGroup.add(lowerChord);
+
+      // Subtle diagonal bracing along the roof truss
+      for (let bx = -18; bx <= 18; bx += 6) {
+        const brace = new THREE.Mesh(diagGeom, steelMat);
+        brace.position.set(bx, 17.35, z);
+        brace.rotation.z = bx % 12 === 0 ? 0.62 : -0.62;
+        this.hangarGroup.add(brace);
+      }
+    }
+
+    // Dim frosted industrial clerestory windows (neutral daylight haze)
+    const windowMat = new THREE.MeshBasicMaterial({
+      color: 0x8a8d90,
+      transparent: true,
+      opacity: 0.2,
+    });
+    for (let i = -3; i <= 3; i++) {
+      const pane = new THREE.Mesh(new THREE.PlaneGeometry(5.2, 3.6), windowMat);
+      pane.position.set(i * 6.4, 12.2, -29.8);
+      this.hangarGroup.add(pane);
+    }
+    for (let i = -2; i <= 2; i++) {
+      const pane = new THREE.Mesh(new THREE.PlaneGeometry(5.2, 3.6), windowMat);
+      pane.rotation.y = Math.PI / 2;
+      pane.position.set(-33.8, 12.2, -8 + i * 6.4);
+      this.hangarGroup.add(pane);
+    }
+
+    // Subtle overhead industrial pendant lamps
+    const shadeMat = new THREE.MeshStandardMaterial({ color: 0x2c2e30, roughness: 0.55, metalness: 0.65 });
+    const bulbMat = new THREE.MeshBasicMaterial({ color: 0xf2f0ea });
+    const lampPositions: Array<[number, number]> = [
+      [-10, -14],
+      [10, -14],
+      [-10, -2],
+      [10, -2],
+    ];
+    for (const [lx, lz] of lampPositions) {
+      const shade = new THREE.Mesh(new THREE.ConeGeometry(0.95, 0.7, 12, 1, true), shadeMat);
+      shade.position.set(lx, 15.2, lz);
+      const bulb = new THREE.Mesh(new THREE.SphereGeometry(0.28, 10, 8), bulbMat);
+      bulb.position.set(lx, 14.95, lz);
+      this.hangarGroup.add(shade, bulb);
+    }
+
+    // Neutral, even hangar floodlighting (grey stage) so only the UI carries saturated blue
+    const hemi = new THREE.HemisphereLight(0xc9ccd0, 0x26282a, 0.95);
+    this.hangarGroup.add(hemi);
+
+    // Broad overhead floodlight to reveal the concrete texture across the whole floor
+    const flood = new THREE.DirectionalLight(0xeceae4, 0.9);
+    flood.position.set(6, 30, 14);
+    flood.target.position.set(0, 0, 0);
+    this.hangarGroup.add(flood, flood.target);
+
+    // Focused overhead-front SpotLight (penumbra 0.75) giving a soft pool on the aircraft, never blown-out
+    const heroSpot = new THREE.SpotLight(0xf6f5f0, 210, 80, Math.PI / 5.0, 0.75, 1.45);
+    heroSpot.position.set(4.5, 19.5, 11.5);
+    heroSpot.target.position.set(0, 2.5, 0.2);
+    this.hangarGroup.add(heroSpot, heroSpot.target);
+
+    // Gentle neutral front accent for metallic aircraft/missile details
+    const frontFill = new THREE.PointLight(0xf4f2ec, 22, 38, 1.55);
+    frontFill.position.set(9.5, 4.8, 10.5);
+    this.hangarGroup.add(frontFill);
+
+    // Soft neutral rim light from behind-left to separate the silhouette from the floor
+    const backRim = new THREE.PointLight(0xdfe3e8, 40, 52, 1.45);
+    backRim.position.set(-12, 7.2, -11);
+    this.hangarGroup.add(backRim);
+  }
+
+  private setColorGradingMode(mode: 'hangar' | 'flight'): void {
+    const u = this.gradingPass.uniforms;
+    if (mode === 'hangar') {
+      // Strongly desaturated, neutral grey stage: the saturated blue UI becomes the only color accent
+      u.uSaturation.value = 0.42;
+      (u.uShadowTint.value as THREE.Color).set('#1a1c1e');
+      (u.uHighlightTint.value as THREE.Color).set('#f4f6f8');
+    } else {
+      u.uSaturation.value = 0.88;
+      (u.uShadowTint.value as THREE.Color).set('#101E2E');
+      (u.uHighlightTint.value as THREE.Color).set('#FFF4E0');
+    }
+  }
+
+  private enterHangarMode(): void {
+    this.hangarGroup.visible = true;
+    if (this.level) this.level.levelGroup.visible = false;
+    this.scene.background = new THREE.Color(0x1c1e20);
+    this.scene.fog = new THREE.FogExp2(0x1c1e20, 0.016);
+    this.renderer.toneMappingExposure = 0.8;
+    this.setColorGradingMode('hangar');
+    this.player.reset(new THREE.Vector3(0, 2.55, 0));
+    this.player.mesh.visible = true;
+    this.audio.setPaused(true);
+  }
+
+  private enterFlightMode(): void {
+    this.hangarGroup.visible = false;
+    if (this.level) this.level.levelGroup.visible = true;
+    this.scene.background = null;
+    this.scene.fog = new THREE.FogExp2(0x7c9cb8, 0.000082);
+    this.renderer.toneMappingExposure = 0.78;
+    this.setColorGradingMode('flight');
+    this.player.reset(this.level.playerStart);
+    this.player.mesh.visible = true;
+    this.player.updateChaseCamera(this.camera, 1);
   }
 
   private getEnemyAircraftKey(): AircraftModelKey {
@@ -207,6 +492,9 @@ export class GameEngine {
     if (!this.initialized) return;
     this.spawnPlayerAircraft();
     this.loadLevel();
+    if (this.mission.state === 'briefing') {
+      this.enterHangarMode();
+    }
   }
 
   private loadLevel(): void {
@@ -225,12 +513,14 @@ export class GameEngine {
 
   private startSortie(): void {
     this.audio.init();
+    this.enterFlightMode();
+    this.audio.beginSortieFadeIn(2.4);
     this.audio.setPaused(false);
     this.audio.setMusicMode('gameplay');
     this.mission.startMission();
     this.hud.setVisible(true);
     this.menu.syncState(this.mission.state);
-    this.hud.showBanner('ENGAGE ALL TARGETS // AIR & TGT', 2400);
+    this.hud.showBanner('OPERATION HORIZON // ENGAGE ALL TARGETS', 2400);
   }
 
   private resumeSortie(): void {
@@ -250,6 +540,8 @@ export class GameEngine {
     this.victoryDebriefShown = false;
     this.victoryStats = null;
     this.loadLevel();
+    this.enterFlightMode();
+    this.audio.beginSortieFadeIn(2.0);
     this.audio.setPaused(false);
     this.audio.setMusicMode('gameplay');
     this.mission.reset(true);
@@ -277,17 +569,18 @@ export class GameEngine {
     if (this.mission.state === 'playing') {
       this.updatePlaying(dt, flightInput);
     } else if (this.mission.state === 'briefing') {
-      // Hangar / Briefing showcase orbit: frame the 3D aircraft cleanly in the center between the side columns
-      this.player.spinPropellers(dt, 0.45);
-      const t = now * 0.00032;
-      const orbitDist = 17.0;
+      // Elevated 3/4 front camera looking down so the grey concrete floor becomes the backdrop (AC7 style)
+      const sway = Math.sin(now * 0.00024) * 0.22;
+      const baseAngle = 0.58 + sway; // ~33 deg off the nose (+Z)
+      const dist = 17.2;
       this.camera.position.set(
-        this.player.position.x + Math.sin(t) * orbitDist,
-        this.player.position.y + 4.0 + Math.sin(t * 0.7) * 1.1,
-        this.player.position.z + Math.cos(t) * orbitDist
+        Math.sin(baseAngle) * dist,
+        6.8 + Math.sin(now * 0.00018) * 0.3,
+        Math.cos(baseAngle) * dist
       );
       this.camera.up.set(0, 1, 0);
-      this.camera.lookAt(this.player.position);
+      // Look target offset to the camera's right & lower so the aircraft sits up-left, clear of the spec panels
+      this.camera.lookAt(2.3, 1.7, -0.9);
     } else if (this.mission.state === 'victory') {
       this.updateVictoryCinematic(dt);
     } else {

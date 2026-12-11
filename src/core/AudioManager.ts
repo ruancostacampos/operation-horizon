@@ -63,6 +63,8 @@ export class AudioManager {
   private buffersLoading = false;
   private isPausedState = true;
   private muted = false;
+  private sortieFadeProgress = 1;
+  private sortieFadeDuration = 2.4;
 
   // Per-event cooldowns so callouts never spam
   private readonly voiceCooldowns = new Map<CockpitVoiceKey, number>();
@@ -173,10 +175,31 @@ export class AudioManager {
     }
   }
 
+  private getSortieFadeFactor(): number {
+    const x = THREE.MathUtils.clamp(this.sortieFadeProgress, 0, 1);
+    // Smoothstep S-curve for an organic, click-free audio fade-in
+    return x * x * (3 - 2 * x);
+  }
+
+  public beginSortieFadeIn(durationSec = 2.4): void {
+    this.sortieFadeProgress = 0;
+    this.sortieFadeDuration = Math.max(0.2, durationSec);
+    if (this.ctx && this.engineGain) {
+      const now = this.ctx.currentTime;
+      this.engineGain.gain.cancelScheduledValues(now);
+      this.engineGain.gain.setValueAtTime(0, now);
+    }
+    for (const posAudio of this.enemyPositionalAudios.values()) {
+      posAudio.setVolume(0);
+    }
+    this.applyMusicVolumes();
+  }
+
   private applyMusicVolumes(): void {
     const effective = this.musicMuted ? 0 : this.musicVolume * this.musicDuckFactor;
     this.menuMusic.volume = this.currentMusicMode === 'menu' ? effective : 0;
-    this.gameplayMusic.volume = this.currentMusicMode === 'gameplay' ? effective : 0;
+    this.gameplayMusic.volume =
+      this.currentMusicMode === 'gameplay' ? effective * this.getSortieFadeFactor() : 0;
   }
 
   public init(): void {
@@ -322,10 +345,10 @@ export class AudioManager {
     const positional = new THREE.PositionalAudio(this.listener);
     positional.setBuffer(this.engineBuffer);
     positional.setLoop(true);
-    positional.setRefDistance(50);
-    positional.setRolloffFactor(1.4);
-    positional.setMaxDistance(1500);
-    positional.setVolume(0.85);
+    positional.setRefDistance(45);
+    positional.setRolloffFactor(1.8);
+    positional.setMaxDistance(1400);
+    positional.setVolume(0.48 * this.getSortieFadeFactor());
     positional.setPlaybackRate(1.08 + Math.random() * 0.14);
 
     enemyMesh.add(positional);
@@ -580,6 +603,17 @@ export class AudioManager {
     const t = THREE.MathUtils.clamp(throttle, 0, 1);
     const isMissileIncoming = nearestMissileDist !== null;
 
+    // Smooth sortie fade-in so engines, enemy positional audio & BGM ramp in organically
+    if (this.sortieFadeProgress < 1) {
+      this.sortieFadeProgress = Math.min(1, this.sortieFadeProgress + dt / this.sortieFadeDuration);
+      const fade = this.getSortieFadeFactor();
+      for (const posAudio of this.enemyPositionalAudios.values()) {
+        posAudio.setVolume(0.48 * fade);
+      }
+      this.applyMusicVolumes();
+    }
+    const fade = this.getSortieFadeFactor();
+
     // Dynamic pitch: 0.75 (idle) -> 1.45 (full throttle)
     const dynamicPitch = 0.75 + t * 0.7;
     if (this.engineSource) {
@@ -588,10 +622,10 @@ export class AudioManager {
       this.fallbackOsc.frequency.setTargetAtTime(58 + t * 95, now, 0.08);
     }
 
-    // Dynamic low-pass filter: 800 Hz -> 4000 Hz
-    const filterFreq = 800 + Math.pow(t, 1.5) * 3200;
-    this.engineFilter.frequency.setTargetAtTime(filterFreq, now, 0.08);
-    this.engineGain.gain.setTargetAtTime(0.18 + t * 0.24, now, 0.08);
+    // Dynamic low-pass filter: 800 Hz -> 4000 Hz (also opens gently during fade-in)
+    const filterFreq = 450 + (350 + Math.pow(t, 1.5) * 3200) * fade;
+    this.engineFilter.frequency.setTargetAtTime(filterFreq, now, 0.1);
+    this.engineGain.gain.setTargetAtTime((0.16 + t * 0.22) * fade, now, 0.1);
 
     // Tick down per-voice cooldowns
     for (const [k, v] of this.voiceCooldowns.entries()) {
@@ -615,8 +649,8 @@ export class AudioManager {
 
       // Proximity factor: 0 (1500m away) -> 1 (< 180m imminent impact)
       const closeness = THREE.MathUtils.clamp(1 - (nearestMissileDist - 180) / 1320, 0, 1);
-      // Accelerates from 0.36s (far) down to 0.085s (imminent impact)
-      const beepInterval = THREE.MathUtils.lerp(0.36, 0.085, Math.pow(closeness, 1.1));
+      // Accelerates smoothly from 0.42s (far) down to 0.13s (imminent impact)
+      const beepInterval = THREE.MathUtils.lerp(0.42, 0.13, Math.pow(closeness, 1.15));
       if (this.missileBeepCooldown <= 0) {
         this.playMissileRwrBeep(closeness);
         this.missileBeepCooldown = beepInterval;
@@ -813,43 +847,207 @@ export class AudioManager {
   }
 
   /**
-   * Loud, unmistakable Ace Combat / military RWR missile warning chirp:
-   * dual-harmonic piercing alert routed through alertBusGain so it cuts over engine & BGM.
+   * Clean, modern cockpit RWR missile warning pulse:
+   * pure sine core + subtle warm fifth harmonic through a smooth lowpass filter —
+   * clearly audible and urgent without harsh buzzing overtones.
    */
   private playMissileRwrBeep(closeness: number): void {
     if (!this.ctx || !this.alertBusGain || this.muted) return;
     const now = this.ctx.currentTime;
-    const dur = THREE.MathUtils.lerp(0.085, 0.048, closeness);
-    const baseFreq = 1950 + closeness * 420;
+    const dur = THREE.MathUtils.lerp(0.095, 0.06, closeness);
+    const baseFreq = 980 + closeness * 280;
 
     const osc1 = this.ctx.createOscillator();
     const osc2 = this.ctx.createOscillator();
-    osc1.type = 'square';
-    osc2.type = 'sawtooth';
+    osc1.type = 'sine';
+    osc2.type = 'triangle';
     osc1.frequency.setValueAtTime(baseFreq, now);
-    osc2.frequency.setValueAtTime(baseFreq * 1.33, now); // tense military fourth interval
+    osc2.frequency.setValueAtTime(baseFreq * 1.5, now);
+
+    const g1 = this.ctx.createGain();
+    const g2 = this.ctx.createGain();
+    const peak = 0.25 + closeness * 0.11;
+
+    g1.gain.setValueAtTime(0.001, now);
+    g1.gain.linearRampToValueAtTime(peak, now + 0.008);
+    g1.gain.setValueAtTime(peak, now + dur * 0.62);
+    g1.gain.exponentialRampToValueAtTime(0.001, now + dur);
+
+    g2.gain.setValueAtTime(0.001, now);
+    g2.gain.linearRampToValueAtTime(peak * 0.22, now + 0.008);
+    g2.gain.exponentialRampToValueAtTime(0.001, now + dur * 0.85);
 
     const filter = this.ctx.createBiquadFilter();
-    filter.type = 'bandpass';
-    filter.frequency.value = baseFreq * 1.1;
-    filter.Q.value = 1.6;
+    filter.type = 'lowpass';
+    filter.frequency.value = 2200;
+    filter.Q.value = 0.7;
 
-    const gain = this.ctx.createGain();
-    const peak = 0.48 + closeness * 0.18;
-    gain.gain.setValueAtTime(0.01, now);
-    gain.gain.linearRampToValueAtTime(peak, now + 0.006);
-    gain.gain.setValueAtTime(peak, now + dur * 0.72);
-    gain.gain.exponentialRampToValueAtTime(0.001, now + dur);
-
-    osc1.connect(filter);
-    osc2.connect(filter);
-    filter.connect(gain);
-    gain.connect(this.alertBusGain);
+    osc1.connect(g1);
+    osc2.connect(g2);
+    g1.connect(filter);
+    g2.connect(filter);
+    filter.connect(this.alertBusGain);
 
     osc1.start(now);
     osc2.start(now);
-    osc1.stop(now + dur + 0.01);
-    osc2.stop(now + dur + 0.01);
+    osc1.stop(now + dur + 0.015);
+    osc2.stop(now + dur + 0.015);
+  }
+
+  private lastMenuMoveMs = 0;
+
+  public playMenuMove(): void {
+    this.init();
+    if (!this.ctx || !this.masterGain || this.muted) return;
+    const nowMs = performance.now();
+    if (nowMs - this.lastMenuMoveMs < 35) return;
+    this.lastMenuMoveMs = nowMs;
+
+    const now = this.ctx.currentTime;
+
+    // Silky dual-harmonic avionics hover/navigate tick
+    const osc1 = this.ctx.createOscillator();
+    osc1.type = 'sine';
+    osc1.frequency.setValueAtTime(760, now);
+    osc1.frequency.exponentialRampToValueAtTime(980, now + 0.022);
+
+    const osc2 = this.ctx.createOscillator();
+    osc2.type = 'triangle';
+    osc2.frequency.setValueAtTime(1520, now);
+    osc2.frequency.exponentialRampToValueAtTime(1960, now + 0.02);
+
+    const filter = this.ctx.createBiquadFilter();
+    filter.type = 'lowpass';
+    filter.frequency.value = 2600;
+    filter.Q.value = 0.8;
+
+    const g1 = this.ctx.createGain();
+    g1.gain.setValueAtTime(0.001, now);
+    g1.gain.linearRampToValueAtTime(0.11, now + 0.004);
+    g1.gain.exponentialRampToValueAtTime(0.001, now + 0.068);
+
+    const g2 = this.ctx.createGain();
+    g2.gain.setValueAtTime(0.001, now);
+    g2.gain.linearRampToValueAtTime(0.032, now + 0.003);
+    g2.gain.exponentialRampToValueAtTime(0.001, now + 0.042);
+
+    osc1.connect(g1);
+    osc2.connect(g2);
+    g1.connect(filter);
+    g2.connect(filter);
+    filter.connect(this.masterGain);
+
+    osc1.start(now);
+    osc2.start(now);
+    osc1.stop(now + 0.075);
+    osc2.stop(now + 0.05);
+  }
+
+  public playMenuConfirm(): void {
+    this.init();
+    if (!this.ctx || !this.masterGain || this.muted) return;
+    const now = this.ctx.currentTime;
+
+    const filter = this.ctx.createBiquadFilter();
+    filter.type = 'lowpass';
+    filter.frequency.value = 3400;
+    filter.connect(this.masterGain);
+
+    // Pleasant ascending musical fifth chime (AC7 avionics confirm)
+    const notes: Array<[number, number, number, number]> = [
+      [660, 0, 0.085, 0.12],
+      [990, 0.045, 0.14, 0.13],
+      [1320, 0.045, 0.11, 0.035],
+    ];
+    for (const [freq, delay, dur, vol] of notes) {
+      const osc = this.ctx.createOscillator();
+      osc.type = 'sine';
+      osc.frequency.setValueAtTime(freq, now + delay);
+      const gain = this.ctx.createGain();
+      gain.gain.setValueAtTime(0.001, now + delay);
+      gain.gain.linearRampToValueAtTime(vol, now + delay + 0.005);
+      gain.gain.exponentialRampToValueAtTime(0.001, now + delay + dur);
+      osc.connect(gain);
+      gain.connect(filter);
+      osc.start(now + delay);
+      osc.stop(now + delay + dur + 0.01);
+    }
+  }
+
+  public playMenuBack(): void {
+    this.init();
+    if (!this.ctx || !this.masterGain || this.muted) return;
+    const now = this.ctx.currentTime;
+
+    const notes: Array<[number, number, number, number]> = [
+      [740, 0, 0.06, 0.095],
+      [520, 0.042, 0.105, 0.1],
+    ];
+    for (const [freq, delay, dur, vol] of notes) {
+      const osc = this.ctx.createOscillator();
+      osc.type = 'sine';
+      osc.frequency.setValueAtTime(freq, now + delay);
+      const gain = this.ctx.createGain();
+      gain.gain.setValueAtTime(0.001, now + delay);
+      gain.gain.linearRampToValueAtTime(vol, now + delay + 0.004);
+      gain.gain.exponentialRampToValueAtTime(0.001, now + delay + dur);
+      osc.connect(gain);
+      gain.connect(this.masterGain);
+      osc.start(now + delay);
+      osc.stop(now + delay + dur + 0.01);
+    }
+  }
+
+  public playMenuLaunch(): void {
+    this.init();
+    if (!this.ctx || !this.masterGain || this.muted) return;
+    const now = this.ctx.currentTime;
+
+    const filter = this.ctx.createBiquadFilter();
+    filter.type = 'lowpass';
+    filter.frequency.setValueAtTime(2800, now);
+    filter.frequency.exponentialRampToValueAtTime(900, now + 0.35);
+    filter.connect(this.masterGain);
+
+    // Resonant avionics sortie-engage chord
+    const freqs = [440, 660, 880];
+    for (let i = 0; i < freqs.length; i++) {
+      const osc = this.ctx.createOscillator();
+      osc.type = i === 0 ? 'triangle' : 'sine';
+      osc.frequency.setValueAtTime(freqs[i], now + i * 0.025);
+      const gain = this.ctx.createGain();
+      const vol = i === 0 ? 0.11 : 0.085;
+      gain.gain.setValueAtTime(0.001, now + i * 0.025);
+      gain.gain.linearRampToValueAtTime(vol, now + i * 0.025 + 0.012);
+      gain.gain.exponentialRampToValueAtTime(0.001, now + 0.36);
+      osc.connect(gain);
+      gain.connect(filter);
+      osc.start(now + i * 0.025);
+      osc.stop(now + 0.38);
+    }
+  }
+
+  public playMenuLocked(): void {
+    this.init();
+    if (!this.ctx || !this.masterGain || this.muted) return;
+    const now = this.ctx.currentTime;
+    const notes: Array<[number, number]> = [
+      [220, 0],
+      [175, 0.055],
+    ];
+    for (const [freq, delay] of notes) {
+      const osc = this.ctx.createOscillator();
+      osc.type = 'triangle';
+      osc.frequency.setValueAtTime(freq, now + delay);
+      const gain = this.ctx.createGain();
+      gain.gain.setValueAtTime(0.001, now + delay);
+      gain.gain.linearRampToValueAtTime(0.09, now + delay + 0.004);
+      gain.gain.exponentialRampToValueAtTime(0.001, now + delay + 0.065);
+      osc.connect(gain);
+      gain.connect(this.masterGain);
+      osc.start(now + delay);
+      osc.stop(now + delay + 0.075);
+    }
   }
 
   public playTargetSwitch(): void {

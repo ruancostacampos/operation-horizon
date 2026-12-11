@@ -13,6 +13,7 @@ interface MarkerDom {
 
 export class HUDController {
   private readonly hudLayer: HTMLElement;
+  private readonly visorRigEl: HTMLElement;
   private readonly headingEl: HTMLElement;
   private readonly timerEl: HTMLElement;
   private readonly scoreEl: HTMLElement;
@@ -48,9 +49,12 @@ export class HUDController {
   private readonly projVec = new THREE.Vector3();
   private bannerTimeout: number | null = null;
   private destroyedTimeout: number | null = null;
+  private swayX = 0;
+  private swayY = 0;
 
   constructor() {
     this.hudLayer = this.mustGet('hud-layer');
+    this.visorRigEl = this.mustGet('hud-visor-rig');
     this.headingEl = this.mustGet('hud-heading-value');
     this.timerEl = this.mustGet('hud-mission-timer');
     this.scoreEl = this.mustGet('hud-score');
@@ -178,6 +182,13 @@ export class HUDController {
     const { player, camera, enemies, weapons, pullUpWarning, missileIncoming, stats } = params;
     const tel = player.getTelemetry();
 
+    // Organic G-Force HUD Sway (inversely proportional to Roll & Pitch angular velocity, max ±12px / ±8px)
+    const targetSwayX = THREE.MathUtils.clamp(-tel.rollVel * 4.8, -12, 12);
+    const targetSwayY = THREE.MathUtils.clamp(-tel.pitchVel * 4.8, -8, 8);
+    this.swayX = THREE.MathUtils.lerp(this.swayX, targetSwayX, 0.12);
+    this.swayY = THREE.MathUtils.lerp(this.swayY, targetSwayY, 0.12);
+    this.visorRigEl.style.transform = `translate3d(${this.swayX.toFixed(2)}px, ${this.swayY.toFixed(2)}px, 0)`;
+
     // Top bar & Unified AC7 Top-Left Telemetry
     this.headingEl.textContent = String(tel.headingDeg).padStart(3, '0');
     const mins = Math.floor(stats.elapsedSeconds / 60);
@@ -194,7 +205,7 @@ export class HUDController {
     this.altitudeEl.textContent = String(tel.altitudeFt);
     const dmgPct = Math.round(((player.maxHp - player.hp) / player.maxHp) * 100);
     this.hpPctEl.textContent = `${dmgPct}%`;
-    const dmgColor = dmgPct >= 75 ? '#FF5478' : dmgPct >= 45 ? '#F3C66A' : dmgPct >= 20 ? '#8DBDFF' : '#00DCA0';
+    const dmgColor = dmgPct >= 75 ? '#FF5478' : dmgPct >= 45 ? '#F3C66A' : dmgPct >= 20 ? '#8AFF96' : '#4DF55E';
     this.planeSilhouetteEl.style.stroke = dmgColor;
     this.planeSilhouetteEl.style.fill = `${dmgColor}24`;
 
@@ -235,21 +246,21 @@ export class HUDController {
       }
 
       activeAlerts.push({
-        title: 'MISSILE ALERT',
+        title: '<< MISSILE ALERT >>',
         sub: `${dirCue} // [X] FLARES`,
         caution: false,
       });
     }
     if (pullUpWarning) {
       activeAlerts.push({
-        title: 'PULL UP',
+        title: '<< PULL UP >>',
         sub: 'TERRAIN AHEAD',
         caution: false,
       });
     }
     if (player.isStalling) {
       activeAlerts.push({
-        title: 'STALL WARNING',
+        title: '<< STALL WARNING >>',
         sub: 'INCREASE THROTTLE // PITCH DOWN',
         caution: true,
       });
@@ -423,8 +434,55 @@ export class HUDController {
 
     ctx.clearRect(0, 0, w, h);
 
-    // Clean AC7 radar: deep blue/cyan crosshairs + forward V cone
-    ctx.strokeStyle = 'rgba(66, 221, 245, 0.28)';
+    // Player heading vector on XZ plane (used by topographic contours, cardinals & blips)
+    const fwd = player.getForward();
+    const headingAngle = Math.atan2(fwd.x, fwd.z);
+    const cosH = Math.cos(headingAngle);
+    const sinH = Math.sin(headingAngle);
+
+    // Subtle procedural topographic contour curves in the radar background (AC7 terrain radar feel)
+    ctx.save();
+    ctx.strokeStyle = 'rgba(72, 255, 118, 0.14)';
+    ctx.lineWidth = 1;
+    const topoSeeds: Array<{ wx: number; wz: number; r: number }> = [
+      { wx: -750, wz: 620, r: 950 },
+      { wx: 820, wz: -420, r: 820 },
+      { wx: -180, wz: -950, r: 700 },
+      { wx: 640, wz: 1100, r: 900 },
+    ];
+    for (const s of topoSeeds) {
+      const dx = s.wx - player.position.x;
+      const dz = s.wz - player.position.z;
+      const lf = dx * sinH + dz * cosH;
+      const lr = -dx * cosH + dz * sinH;
+      const sx = cx + (lr / radarRange) * half;
+      const sy = cy + (-lf / radarRange) * half;
+      const baseR = (s.r / radarRange) * half;
+      for (let ring = 1; ring <= 3; ring++) {
+        const rr = baseR * (0.45 + ring * 0.34);
+        ctx.beginPath();
+        for (let a = 0; a <= 24; a++) {
+          const theta = (a / 24) * Math.PI * 2;
+          const wobble = 1 + Math.sin(theta * 3 + ring) * 0.14 + Math.cos(theta * 2 - s.wx) * 0.1;
+          const vx = sx + Math.cos(theta) * rr * wobble;
+          const vy = sy + Math.sin(theta) * rr * wobble;
+          if (a === 0) ctx.moveTo(vx, vy);
+          else ctx.lineTo(vx, vy);
+        }
+        ctx.closePath();
+        ctx.stroke();
+      }
+    }
+    ctx.restore();
+
+    // Thin inner red/orange operational area boundary (combat zone perimeter like AC7)
+    const inset = 18;
+    ctx.strokeStyle = 'rgba(255, 98, 56, 0.62)';
+    ctx.lineWidth = 1;
+    ctx.strokeRect(inset, inset, w - inset * 2, h - inset * 2);
+
+    // Classic AC7 phosphor green radar: crosshairs + forward V cone
+    ctx.strokeStyle = 'rgba(94, 255, 110, 0.24)';
     ctx.lineWidth = 1;
     ctx.beginPath();
     ctx.moveTo(0, cy);
@@ -434,7 +492,7 @@ export class HUDController {
     ctx.stroke();
 
     // Forward V view cone
-    ctx.fillStyle = 'rgba(66, 221, 245, 0.12)';
+    ctx.fillStyle = 'rgba(94, 255, 110, 0.13)';
     ctx.beginPath();
     ctx.moveTo(cx, cy);
     ctx.lineTo(cx - half * 0.8, 0);
@@ -442,7 +500,7 @@ export class HUDController {
     ctx.closePath();
     ctx.fill();
 
-    ctx.strokeStyle = 'rgba(216, 245, 255, 0.42)';
+    ctx.strokeStyle = 'rgba(180, 255, 188, 0.42)';
     ctx.beginPath();
     ctx.moveTo(cx, cy);
     ctx.lineTo(cx - half * 0.8, 0);
@@ -450,14 +508,8 @@ export class HUDController {
     ctx.lineTo(cx + half * 0.8, 0);
     ctx.stroke();
 
-    // Player heading vector on XZ plane
-    const fwd = player.getForward();
-    const headingAngle = Math.atan2(fwd.x, fwd.z);
-    const cosH = Math.cos(headingAngle);
-    const sinH = Math.sin(headingAngle);
-
     // Cardinal compass markers (N / E / S / W) rotating around radar perimeter
-    ctx.font = '600 10px Rajdhani, sans-serif';
+    ctx.font = '600 10px ACES07, Rajdhani, sans-serif';
     ctx.textAlign = 'center';
     ctx.textBaseline = 'middle';
     const cardinals: Array<{ label: string; wx: number; wz: number }> = [
@@ -472,7 +524,7 @@ export class HUDController {
       const maxC = Math.max(Math.abs(lr), Math.abs(lf), 0.001);
       const px = cx + (lr / maxC) * (half - 7);
       const py = cy + (-lf / maxC) * (half - 7);
-      ctx.fillStyle = c.label === 'N' ? '#42FFE5' : 'rgba(216, 245, 255, 0.72)';
+      ctx.fillStyle = c.label === 'N' ? '#7AFF88' : 'rgba(180, 255, 188, 0.72)';
       ctx.fillText(c.label, px, py);
     }
 
@@ -490,7 +542,7 @@ export class HUDController {
 
       const isSelected = weapons.selectedTarget?.id === enemy.id;
       const isLocked = weapons.lockedTargets.includes(enemy);
-      ctx.fillStyle = isLocked ? '#FF5478' : isSelected ? '#F3C66A' : enemy.category === 'ground' ? '#00DCA0' : '#42DDF5';
+      ctx.fillStyle = isLocked ? '#FF5478' : isSelected ? '#F3C66A' : enemy.category === 'ground' ? '#7AFF88' : '#CCFFD1';
       ctx.strokeStyle = ctx.fillStyle;
 
       if (enemy.category === 'ground') {
@@ -535,7 +587,7 @@ export class HUDController {
     }
 
     // Center player arrow
-    ctx.fillStyle = '#D8F5FF';
+    ctx.fillStyle = '#B8FFBF';
     ctx.beginPath();
     ctx.moveTo(cx, cy - 6);
     ctx.lineTo(cx + 4.5, cy + 5);

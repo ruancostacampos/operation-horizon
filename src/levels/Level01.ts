@@ -41,19 +41,19 @@ export class Level01 {
       pmrem.dispose();
     }
 
-    // Balanced cool-blue atmospheric fog (keeps valley & targets crystal clear, softens horizon)
+    // Crisp atmospheric fog (halved density so sky, clouds & valley keep rich contrast)
     scene.background = null;
-    scene.fog = new THREE.FogExp2(0x7c9cb8, 0.000165);
+    scene.fog = new THREE.FogExp2(0x7c9cb8, 0.000082);
 
-    // 2. Sculpted 3-point daylight lighting (strong golden key + cool sky hemi + rim light)
-    const hemiLight = new THREE.HemisphereLight(0xaad0f5, 0x3a4334, 1.55);
+    // 2. High-contrast sculpted daylight lighting (stronger directional key vs. deeper ambient shadows)
+    const hemiLight = new THREE.HemisphereLight(0x9ec7f0, 0x262e22, 0.68);
     levelGroup.add(hemiLight);
 
-    const sunLight = new THREE.DirectionalLight(0xffe6bf, 3.6);
+    const sunLight = new THREE.DirectionalLight(0xffe6bf, 1.8);
     sunLight.position.copy(sunDir).multiplyScalar(3600);
     levelGroup.add(sunLight);
 
-    const rimLight = new THREE.DirectionalLight(0x7ab4f0, 1.25);
+    const rimLight = new THREE.DirectionalLight(0x7ab4f0, 0.55);
     rimLight.position.copy(sunDir).multiplyScalar(-2400).setY(1100);
     levelGroup.add(rimLight);
 

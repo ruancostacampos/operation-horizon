@@ -14,16 +14,16 @@ const LOCAL_Z = new THREE.Vector3(0, 0, 1);
  */
 const AIRCRAFT_HARDPOINTS: Record<AircraftModelKey, { two: THREE.Vector3[]; four: THREE.Vector3[] | null }> = {
   douglas_a26: {
-    two: [new THREE.Vector3(-4.65, -0.72, 1.75), new THREE.Vector3(4.65, -0.72, 1.75)],
+    two: [new THREE.Vector3(-4.65, -0.34, 1.75), new THREE.Vector3(4.65, -0.34, 1.75)],
     four: [
-      new THREE.Vector3(-4.25, -0.72, 1.82),
-      new THREE.Vector3(4.25, -0.72, 1.82),
-      new THREE.Vector3(-5.85, -0.66, 1.42),
-      new THREE.Vector3(5.85, -0.66, 1.42),
+      new THREE.Vector3(-4.25, -0.36, 1.82),
+      new THREE.Vector3(4.25, -0.36, 1.82),
+      new THREE.Vector3(-5.85, -0.22, 1.42),
+      new THREE.Vector3(5.85, -0.22, 1.42),
     ],
   },
   soviet_plane: {
-    two: [new THREE.Vector3(-3.1, -0.92, 1.35), new THREE.Vector3(3.1, -0.92, 1.35)],
+    two: [new THREE.Vector3(-3.1, -0.54, 1.35), new THREE.Vector3(3.1, -0.54, 1.35)],
     four: null, // Wing too small for 4 under-wing missiles
   },
 };
@@ -116,7 +116,8 @@ export class PlayerJet extends Entity {
 
   /**
    * Mounts real 3D missile GLB models + pylons directly under the aircraft's wings
-   * according to aircraft size and selected loadout (MSL = AIM-9, 2AAM/4AAM = AIM-120).
+   * using an upward Raycaster probe at each hardpoint (x, z) to find the exact
+   * underside surface of the wing (zero floating gap, zero top-of-wing clipping).
    */
   public mountUnderwingMissiles(
     assets: AssetManager,
@@ -124,26 +125,65 @@ export class PlayerJet extends Entity {
     loadout: MissileLoadoutKey
   ): void {
     this.mountedWeaponsGroup.clear();
+    this.mesh.updateMatrixWorld(true);
 
     const cfg = AIRCRAFT_HARDPOINTS[aircraftKey];
-    const points = loadout === '4AAM' && cfg.four ? cfg.four : cfg.two;
-    this.activeHardpoints = points;
+    const basePoints = loadout === '4AAM' && cfg.four ? cfg.four : cfg.two;
+    const snappedHardpoints: THREE.Vector3[] = [];
 
     const modelKey = loadout === 'MSL' ? 'aim9_missile' : 'aim120_missile';
+    const pylonHeight = 0.22;
     const pylonMat = new THREE.MeshStandardMaterial({ color: 0x3b4248, metalness: 0.55, roughness: 0.45 });
-    const pylonGeom = new THREE.BoxGeometry(0.12, 0.24, 1.15);
+    const pylonGeom = new THREE.BoxGeometry(0.11, pylonHeight, 1.05);
 
-    for (const pt of points) {
-      const pylon = new THREE.Mesh(pylonGeom, pylonMat);
-      pylon.position.set(pt.x, pt.y + 0.2, pt.z);
-      this.mountedWeaponsGroup.add(pylon);
+    const raycaster = new THREE.Raycaster();
+    const rayOriginWorld = new THREE.Vector3();
+    const rayDirWorld = new THREE.Vector3();
+    const hitLocal = new THREE.Vector3();
+    const mslBox = new THREE.Box3();
+
+    for (const pt of basePoints) {
+      // Probe straight upward (+Y in aircraft local space) from below the wing to find exact wing underside
+      rayOriginWorld.set(pt.x, -4.0, pt.z).applyMatrix4(this.mesh.matrixWorld);
+      rayDirWorld.set(0, 1, 0).transformDirection(this.mesh.matrixWorld).normalize();
+      raycaster.set(rayOriginWorld, rayDirWorld);
+      raycaster.far = 8.0;
+
+      const hits = raycaster.intersectObject(this.mesh, true);
+      let wingBottomY: number | null = null;
+      if (hits.length > 0) {
+        hitLocal.copy(hits[0].point);
+        this.mesh.worldToLocal(hitLocal);
+        wingBottomY = hitLocal.y;
+      }
 
       const mslMesh = assets.getModel(modelKey);
+      let mslTopOffset = 0.24;
       if (mslMesh) {
-        mslMesh.position.copy(pt);
+        mslBox.setFromObject(mslMesh);
+        if (Number.isFinite(mslBox.max.y)) {
+          mslTopOffset = Math.max(0.12, mslBox.max.y);
+        }
+      }
+
+      const pylonCenterY = wingBottomY !== null ? wingBottomY - pylonHeight * 0.42 : pt.y + 0.18;
+      const missileY =
+        wingBottomY !== null ? wingBottomY - pylonHeight * 0.78 - mslTopOffset * 0.72 : pt.y;
+
+      const pylon = new THREE.Mesh(pylonGeom, pylonMat);
+      pylon.position.set(pt.x, pylonCenterY, pt.z);
+      this.mountedWeaponsGroup.add(pylon);
+
+      const snappedPt = new THREE.Vector3(pt.x, missileY, pt.z);
+      snappedHardpoints.push(snappedPt);
+
+      if (mslMesh) {
+        mslMesh.position.copy(snappedPt);
         this.mountedWeaponsGroup.add(mslMesh);
       }
     }
+
+    this.activeHardpoints = snappedHardpoints;
   }
 
   public getHardpointWorldPosition(slotIndex: number, out = new THREE.Vector3()): THREE.Vector3 {
@@ -308,9 +348,9 @@ export class PlayerJet extends Entity {
     this.getForward(this.forwardVec);
     this.getUp(this.upVec);
 
-    // Closer, more visceral Ace Combat chase camera
-    const chaseDist = 11.4 + this.throttle * 2.8;
-    const chaseHeight = 3.1;
+    // Closer, slightly higher Ace Combat 6/7 chase camera giving strong fighter presence in lower frame
+    const chaseDist = 8.4 + this.throttle * 2.1;
+    const chaseHeight = 3.65;
 
     this.desiredCamPos
       .copy(this.mesh.position)
@@ -319,8 +359,8 @@ export class PlayerJet extends Entity {
 
     this.lookTarget
       .copy(this.mesh.position)
-      .addScaledVector(this.forwardVec, 34)
-      .addScaledVector(this.upVec, 1.0);
+      .addScaledVector(this.forwardVec, 36)
+      .addScaledVector(this.upVec, 0.55);
 
     if (!this.cameraInitialized) {
       camera.position.copy(this.desiredCamPos);
@@ -349,7 +389,15 @@ export class PlayerJet extends Entity {
     }
   }
 
-  public getTelemetry(): { speedKnots: number; altitudeFt: number; headingDeg: number; pitchDeg: number; rollDeg: number } {
+  public getTelemetry(): {
+    speedKnots: number;
+    altitudeFt: number;
+    headingDeg: number;
+    pitchDeg: number;
+    rollDeg: number;
+    pitchVel: number;
+    rollVel: number;
+  } {
     this.getForward(this.forwardVec);
     this.getUp(this.upVec);
 
@@ -372,7 +420,7 @@ export class PlayerJet extends Entity {
       rollDeg = Math.atan2(right.dot(flatUp), right.dot(flatRight)) * (180 / Math.PI);
     }
 
-    return { speedKnots, altitudeFt, headingDeg, pitchDeg, rollDeg };
+    return { speedKnots, altitudeFt, headingDeg, pitchDeg, rollDeg, pitchVel: this.pitchVel, rollVel: this.rollVel };
   }
 
   public spinPropellers(dt: number, throttleOverride = 0.5): void {

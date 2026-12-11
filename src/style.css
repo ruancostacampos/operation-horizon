@@ -1,5 +1,13 @@
+@font-face {
+  font-family: 'ACES07';
+  src: url('/fonts/ACES07_Regular.ttf') format('truetype');
+  font-weight: 400 800;
+  font-style: normal;
+  font-display: swap;
+}
+
 /* ==========================================================================
-   ACE WEB 3D — Unified Aeronautical Instrumentation System (Ace Combat 7)
+   OPERATION HORIZON — Unified Aeronautical Instrumentation System (AC7)
    Global Color Tokens, Typography Hierarchy, Safe-Area Grid & Partial Frames
    ========================================================================== */
 :root {
@@ -22,13 +30,13 @@
   --ac-line-muted: rgba(141, 189, 255, 0.2);
 
   /* === GRID & MARGENS DE SEGURANÇA === */
-  --hud-safe-x: 28px;
-  --hud-safe-y: 22px;
+  --hud-safe-x: 42px;
+  --hud-safe-y: 28px;
 
-  /* === TIPOGRAFIA === */
-  --font-title: 'Oxanium', sans-serif;
-  --font-num: 'Rajdhani', sans-serif;
-  --font-tech: 'Share Tech Mono', monospace;
+  /* === TIPOGRAFIA (Fonte Oficial ACES07 + Fallbacks para acentos PT-BR) === */
+  --font-title: 'ACES07', 'Oxanium', sans-serif;
+  --font-num: 'ACES07', 'Rajdhani', sans-serif;
+  --font-tech: 'ACES07', 'Share Tech Mono', monospace;
 
   /* === ILUMINAÇÃO CONTROLADA (2 camadas: contraste + halo discreto) === */
   --glow-cyan:
@@ -81,8 +89,39 @@ body {
   inset: 0;
   pointer-events: none;
   z-index: 10;
+  perspective: 1400px;
+  mix-blend-mode: normal;
+  /* Crisp AC7 Mint-Phosphor Green In-Flight HUD Palette (high legibility over bright clouds) */
+  --ac-cyan: #58FF7A;
+  --ac-blue: #98FFAC;
+  --ac-white: #D8FFE0;
+  --ac-green: #48FF76;
+  --ac-surface-a: rgba(6, 26, 10, 0.42);
+  --ac-surface-b: rgba(12, 46, 18, 0.2);
+  --ac-line-strong: rgba(88, 255, 122, 0.88);
+  --ac-line-soft: rgba(88, 255, 122, 0.38);
+  --glow-cyan:
+    -1px -1px 0 #021206,
+    1px -1px 0 #021206,
+    -1px 1px 0 #021206,
+    1px 1px 0 #021206,
+    0 0 6px #48FF76;
+  --glow-white:
+    -1px -1px 0 #021206,
+    1px -1px 0 #021206,
+    -1px 1px 0 #021206,
+    1px 1px 0 #021206,
+    0 0 6px #48FF76;
   color: var(--ac-white);
   animation: hud-boot 0.45s ease-out;
+}
+
+#hud-visor-rig {
+  position: absolute;
+  inset: 0;
+  perspective: 1400px;
+  transform-style: preserve-3d;
+  will-change: transform;
 }
 
 @keyframes hud-boot {
@@ -96,111 +135,84 @@ body {
 
 .ac-module {
   position: absolute;
-  padding: 10px 14px;
-  filter: drop-shadow(0 1px 2px rgba(3, 12, 20, 0.85));
+  padding: 0;
+  filter: drop-shadow(0 1px 2px rgba(2, 12, 4, 0.9));
 }
 
 .ac-frame-tl {
   top: var(--hud-safe-y);
   left: var(--hud-safe-x);
-  min-width: 210px;
-  background: linear-gradient(125deg, var(--ac-surface-a) 0%, var(--ac-surface-b) 55%, transparent 100%);
-  border-left: 1px solid var(--ac-line-strong);
-  border-top: 1px solid var(--ac-line-soft);
+  background: transparent;
+  border: none;
+  transform: rotateY(4deg);
+  transform-origin: left center;
 }
 
 .ac-frame-tl::before {
-  content: '';
-  position: absolute;
-  top: -1px;
-  left: -1px;
-  width: 14px;
-  height: 14px;
-  border-top: 2px solid var(--ac-cyan);
-  border-left: 2px solid var(--ac-cyan);
+  display: none;
 }
 
 .ac-frame-br {
   bottom: var(--hud-safe-y);
   right: var(--hud-safe-x);
-  width: 186px;
-  background: linear-gradient(305deg, var(--ac-surface-a) 0%, var(--ac-surface-b) 60%, transparent 100%);
-  border-right: 1px solid var(--ac-line-strong);
-  border-bottom: 1px solid var(--ac-line-soft);
+  width: 172px;
+  background: transparent;
+  border: none;
   display: flex;
   flex-direction: column;
   align-items: flex-end;
-  gap: 7px;
+  gap: 8px;
+  transform: rotateY(-4deg);
+  transform-origin: right center;
 }
 
 .ac-frame-br::after {
-  content: '';
-  position: absolute;
-  bottom: -1px;
-  right: -1px;
-  width: 14px;
-  height: 14px;
-  border-bottom: 2px solid var(--ac-cyan);
-  border-right: 2px solid var(--ac-cyan);
+  display: none;
 }
 
 .ac-module-tag {
-  font-family: var(--font-tech);
-  font-size: 10px;
-  letter-spacing: 0.16em;
-  color: var(--ac-cyan);
-  margin-bottom: 5px;
-  text-shadow: var(--glow-cyan);
-}
-
-.ac-module-tag.right {
-  width: 100%;
-  text-align: right;
+  display: none;
 }
 
 .ac-divider {
-  width: 100%;
-  height: 1px;
-  margin: 4px 0;
-  background: linear-gradient(to right, var(--ac-line-strong), transparent);
+  display: none;
 }
 
-.ac-frame-br .ac-divider {
-  background: linear-gradient(to left, var(--ac-line-strong), transparent);
-}
-
-/* 1. Flight Data & Mission Info (Topo Esquerdo) */
+/* 1. Flight Data & Mission Info (Topo Esquerdo — texto flutuante limpo estilo AC7) */
 .ac-telemetry-row {
   display: flex;
   align-items: baseline;
-  justify-content: space-between;
-  gap: 14px;
-  line-height: 1.2;
+  justify-content: flex-start;
+  gap: 10px;
+  line-height: 1.35;
 }
 
 .ac-key {
-  font-family: var(--font-tech);
-  font-size: 11px;
-  letter-spacing: 0.14em;
-  color: var(--ac-blue);
+  font-family: var(--font-num);
+  font-size: 16px;
+  font-weight: 500;
+  letter-spacing: 0.08em;
+  color: var(--ac-white);
+  text-shadow: var(--glow-white);
 }
 
 .ac-val {
   font-family: var(--font-num);
-  font-size: 19px;
-  font-weight: 600;
+  font-size: 17px;
+  font-weight: 500;
   letter-spacing: 0.08em;
   color: var(--ac-white);
   text-shadow: var(--glow-white);
 }
 
 .ac-target-readout {
-  font-family: var(--font-title);
-  font-size: 12px;
-  font-weight: 600;
-  letter-spacing: 0.12em;
-  color: var(--ac-cyan);
-  text-shadow: var(--glow-cyan);
+  font-family: var(--font-num);
+  font-size: 16px;
+  font-weight: 500;
+  line-height: 1.35;
+  letter-spacing: 0.08em;
+  color: var(--ac-white);
+  text-shadow: var(--glow-white);
   margin-top: 2px;
 }
 
@@ -215,16 +227,18 @@ body {
   align-items: center;
   gap: 8px;
   font-family: var(--font-tech);
-  font-size: 11px;
+  font-size: 12px;
   letter-spacing: 0.12em;
   color: var(--ac-green);
+  text-shadow: var(--glow-cyan);
+  opacity: 0.85;
 }
 
 .ac-sub-obj .ac-sep {
   color: var(--ac-muted);
 }
 
-/* 2. Heading Indicator (Topo Central — Fita de Bússola Vetorial) */
+/* 2. Heading Indicator (Topo Central — Fita de Bússola Limpa) */
 .ac-heading-module {
   position: absolute;
   top: var(--hud-safe-y);
@@ -234,10 +248,10 @@ body {
   flex-direction: column;
   align-items: center;
   gap: 3px;
-  padding: 4px 18px 6px;
-  background: linear-gradient(180deg, var(--ac-surface-a) 0%, transparent 100%);
-  border-top: 1px solid var(--ac-line-soft);
-  filter: drop-shadow(0 1px 2px rgba(3, 12, 20, 0.85));
+  padding: 0 12px;
+  background: transparent;
+  border: none;
+  filter: drop-shadow(0 1px 2px rgba(2, 12, 4, 0.9));
 }
 
 .ac-compass-ticks {
@@ -305,7 +319,7 @@ body {
   text-shadow: 0 0 8px rgba(0, 220, 160, 0.85);
 }
 
-/* Combat Kill Feed (Topo Direito) */
+/* Combat Kill Feed (Topo Direito — texto flutuante sem caixas pesadas) */
 #hud-kill-feed {
   position: absolute;
   top: var(--hud-safe-y);
@@ -315,14 +329,16 @@ body {
   align-items: flex-end;
   gap: 5px;
   width: 320px;
+  transform: rotateY(-4deg);
+  transform-origin: right center;
 }
 
 .kill-feed-item {
-  padding: 4px 10px;
+  padding: 2px 6px;
   border-right: 2px solid var(--ac-cyan);
-  background: linear-gradient(to left, var(--ac-surface-a), transparent);
+  background: transparent;
   font-family: var(--font-tech);
-  font-size: 11px;
+  font-size: 12px;
   letter-spacing: 0.1em;
   color: var(--ac-white);
   text-shadow: var(--glow-white);
@@ -449,56 +465,27 @@ body {
   text-shadow: var(--glow-red);
 }
 
-/* 4 & 5. Speed & Altitude Indicators (Symmetric Horizontal Axis + Technical Scales) */
+/* 4 & 5. Speed & Altitude Indicators (Proporção Compacta AC7 flanqueando a aeronave) */
 .ac-gauge {
   position: absolute;
-  top: 50%;
+  top: 47%;
   transform: translateY(-50%);
   display: flex;
   align-items: center;
-  gap: 8px;
-  filter: drop-shadow(0 1px 2px rgba(3, 12, 20, 0.9));
+  gap: 6px;
+  filter: drop-shadow(0 1px 2px rgba(2, 12, 4, 0.92));
 }
 
 #hud-left-panel {
-  left: max(var(--hud-safe-x), calc(50% - 395px));
+  left: max(var(--hud-safe-x), calc(50% - 265px));
 }
 
 #hud-right-panel {
-  right: max(var(--hud-safe-x), calc(50% - 395px));
+  right: max(var(--hud-safe-x), calc(50% - 265px));
 }
 
 .ac-gauge-scale {
-  display: flex;
-  flex-direction: column;
-  justify-content: space-between;
-  height: 62px;
-  padding: 4px 0;
-  border-color: var(--ac-line-soft);
-}
-
-.ac-gauge-scale.left {
-  border-right: 1px solid var(--ac-line-soft);
-  padding-right: 4px;
-  align-items: flex-end;
-}
-
-.ac-gauge-scale.right {
-  border-left: 1px solid var(--ac-line-soft);
-  padding-left: 4px;
-  align-items: flex-start;
-}
-
-.ac-gauge-scale span {
-  display: block;
-  width: 5px;
-  height: 1px;
-  background: var(--ac-line-soft);
-}
-
-.ac-gauge-scale span.mid {
-  width: 9px;
-  background: var(--ac-cyan);
+  display: none;
 }
 
 .ac-gauge-body {
@@ -518,42 +505,39 @@ body {
 }
 
 .ac-gauge-label {
-  font-family: var(--font-title);
-  font-size: 11px;
-  font-weight: 600;
-  letter-spacing: 0.16em;
+  font-family: var(--font-num);
+  font-size: 14px;
+  font-weight: 500;
+  letter-spacing: 0.1em;
   color: var(--ac-cyan);
   text-shadow: var(--glow-cyan);
 }
 
 .ac-gauge-unit {
-  font-family: var(--font-tech);
-  font-size: 10px;
-  letter-spacing: 0.12em;
-  color: var(--ac-blue);
+  display: none;
 }
 
 .ac7-pentagon-wrap {
   position: relative;
-  width: 102px;
-  height: 34px;
+  width: 86px;
+  height: 28px;
   display: flex;
   align-items: center;
   justify-content: center;
   font-family: var(--font-num);
-  font-size: 24px;
-  font-weight: 600;
+  font-size: 20px;
+  font-weight: 500;
   letter-spacing: 0.08em;
   color: var(--ac-white);
   text-shadow: var(--glow-white);
 }
 
 .ac7-pentagon-wrap.left-pointer {
-  padding-right: 12px;
+  padding-right: 11px;
 }
 
 .ac7-pentagon-wrap.right-pointer {
-  padding-left: 12px;
+  padding-left: 11px;
 }
 
 .ac7-pentagon-svg {
@@ -561,9 +545,9 @@ body {
   inset: 0;
   width: 100%;
   height: 100%;
-  fill: rgba(6, 21, 33, 0.36);
+  fill: transparent;
   stroke: var(--ac-cyan);
-  stroke-width: 1;
+  stroke-width: 1.35;
 }
 
 #hud-speed.stalling {
@@ -571,42 +555,51 @@ body {
   text-shadow: var(--glow-red);
 }
 
-/* 6. Priority Alert Banner (MISSILE / PULL UP / STALL) */
+/* 6. Priority Alert Banner (MISSILE / PULL UP / STALL — texto flutuante limpo << ALERT >>) */
 #hud-priority-alert {
   position: absolute;
-  top: 19%;
+  top: 13%;
   left: 50%;
   transform: translateX(-50%);
-  padding: 8px 28px;
-  border-top: 1px solid var(--ac-red);
-  border-bottom: 1px solid var(--ac-red);
-  background: linear-gradient(90deg, transparent 0%, rgba(45, 6, 18, 0.72) 22%, rgba(45, 6, 18, 0.72) 78%, transparent 100%);
-  color: var(--ac-red);
+  padding: 2px 12px;
+  border: none;
+  background: transparent;
+  color: #FF3B4E;
   text-align: center;
-  text-shadow: var(--glow-red);
-  animation: blink-alert 0.36s infinite alternate;
+  text-shadow:
+    -1px -1px 0 #180205,
+    1px -1px 0 #180205,
+    -1px 1px 0 #180205,
+    1px 1px 0 #180205,
+    0 0 8px rgba(255, 59, 78, 0.85);
+  animation: blink-alert 0.38s infinite alternate;
 }
 
 #hud-priority-alert.caution {
-  border-color: var(--ac-amber);
-  background: linear-gradient(90deg, transparent 0%, rgba(42, 28, 6, 0.72) 22%, rgba(42, 28, 6, 0.72) 78%, transparent 100%);
-  color: var(--ac-amber);
-  text-shadow: var(--glow-amber);
+  border: none;
+  background: transparent;
+  color: #FFD166;
+  text-shadow:
+    -1px -1px 0 #181002,
+    1px -1px 0 #181002,
+    -1px 1px 0 #181002,
+    1px 1px 0 #181002,
+    0 0 8px rgba(255, 209, 102, 0.78);
 }
 
 .warning-title {
   font-family: var(--font-title);
-  font-size: 22px;
-  font-weight: 700;
-  letter-spacing: 0.28em;
+  font-size: 19px;
+  font-weight: 600;
+  letter-spacing: 0.18em;
 }
 
 .warning-sub {
   font-family: var(--font-tech);
-  font-size: 11px;
-  letter-spacing: 0.16em;
-  color: var(--ac-white);
-  margin-top: 2px;
+  font-size: 12px;
+  letter-spacing: 0.14em;
+  color: #FFD6DA;
+  margin-top: 3px;
 }
 
 .warning-secondary {
@@ -644,46 +637,36 @@ body {
   text-shadow: var(--glow-cyan);
 }
 
-/* 7. Tactical Radar (Inferior Esquerdo — Moldura Parcial Azul-Profundo) */
+/* 7. Tactical Radar (Inferior Esquerdo — Radar Quadrado AC7 Limpo e Proporcional) */
 .ac-radar-module {
   position: absolute;
   bottom: var(--hud-safe-y);
   left: var(--hud-safe-x);
   display: flex;
   flex-direction: column;
-  gap: 4px;
-  filter: drop-shadow(0 1px 3px rgba(3, 12, 20, 0.9));
+  filter: drop-shadow(0 1px 3px rgba(2, 12, 4, 0.9));
+  transform: rotateY(4deg);
+  transform-origin: left center;
 }
 
 .ac-radar-header {
-  display: flex;
-  justify-content: space-between;
-  align-items: center;
-  font-family: var(--font-tech);
-  font-size: 10px;
-  letter-spacing: 0.14em;
-  color: var(--ac-cyan);
-  padding: 0 2px;
-}
-
-.ac-radar-range {
-  color: var(--ac-blue);
+  display: none;
 }
 
 .ac7-radar-screen {
-  background: linear-gradient(180deg, rgba(16, 43, 64, 0.42), rgba(6, 21, 33, 0.62));
-  border: 1px solid var(--ac-line-strong);
+  background: linear-gradient(180deg, rgba(10, 48, 15, 0.68), rgba(5, 26, 9, 0.84));
+  border: 1px solid rgba(94, 255, 110, 0.88);
   box-shadow:
-    0 0 8px rgba(66, 221, 245, 0.2),
-    inset 0 0 20px rgba(66, 221, 245, 0.14);
+    0 0 8px rgba(78, 240, 92, 0.28),
+    inset 0 0 24px rgba(78, 240, 92, 0.16);
 }
 
-/* 8. Weapons Status & Aircraft Silhouette (Inferior Direito) */
+/* 8. Weapons Status & Aircraft Silhouette (Inferior Direito — proporção AC7) */
 .ac7-wpn-list {
   width: 100%;
   display: flex;
   flex-direction: column;
-  gap: 2px;
+  gap: 1px;
 }
 
 .ac7-wpn-row {
@@ -692,15 +675,18 @@ body {
   align-items: baseline;
   font-family: var(--font-num);
   font-size: 16px;
-  font-weight: 600;
-  letter-spacing: 0.1em;
+  font-weight: 500;
+  line-height: 1.35;
+  letter-spacing: 0.08em;
 }
 
 .ac7-wpn-name {
-  font-family: var(--font-tech);
-  font-size: 12px;
-  letter-spacing: 0.12em;
-  color: var(--ac-blue);
+  font-family: var(--font-num);
+  font-size: 15px;
+  font-weight: 500;
+  letter-spacing: 0.08em;
+  color: var(--ac-white);
+  text-shadow: var(--glow-white);
 }
 
 .ac7-wpn-val {
@@ -723,22 +709,22 @@ body {
 }
 
 .ac7-plane-svg {
-  fill: rgba(0, 220, 160, 0.14);
+  fill: rgba(77, 245, 94, 0.16);
   stroke: var(--ac-green);
   stroke-width: 1.5;
   transition: stroke 0.2s, fill 0.2s;
 }
 
 .ac7-msl-svg {
-  fill: rgba(73, 100, 119, 0.18);
-  stroke: var(--ac-muted);
+  fill: rgba(45, 90, 52, 0.22);
+  stroke: rgba(94, 255, 110, 0.35);
   stroke-width: 1.2;
 }
 
 .ac7-msl-svg.ready {
   fill: var(--ac-cyan);
   stroke: var(--ac-white);
-  filter: drop-shadow(0 0 4px rgba(66, 221, 245, 0.65));
+  filter: drop-shadow(0 0 4px rgba(94, 255, 110, 0.72));
 }
 
 .ac7-target-footer {
@@ -777,7 +763,7 @@ body {
   height: 28px;
   transform: translate(-50%, -50%);
   border: 1px solid var(--ac-cyan);
-  box-shadow: 0 0 5px rgba(66, 221, 245, 0.45);
+  box-shadow: 0 0 5px rgba(94, 255, 110, 0.48);
 }
 
 .hud-marker.ground {
@@ -789,7 +775,7 @@ body {
   height: 22px;
   border-color: var(--ac-green);
   transform: translate(-50%, -50%) rotate(45deg);
-  box-shadow: 0 0 5px rgba(0, 220, 160, 0.45);
+  box-shadow: 0 0 5px rgba(77, 245, 94, 0.48);
 }
 
 .hud-marker.selected {
@@ -1080,15 +1066,320 @@ body {
 }
 
 #menu-overlay.hangar-mode {
-  background: linear-gradient(
-    to right,
-    rgba(6, 21, 33, 0.25) 0%,
-    rgba(6, 21, 33, 0.08) 46%,
-    rgba(6, 21, 33, 0.72) 74%,
-    rgba(6, 21, 33, 0.92) 100%
-  );
+  background: transparent;
   backdrop-filter: none;
-  padding: 24px 34px;
+  padding: 0;
+}
+
+/* ======================== STANDBY FLOATING TRANSPARENT UI (AC7) ======================== */
+.standby-screen {
+  position: relative;
+  width: 100%;
+  height: 100%;
+  background: transparent;
+  color: #CFEAFF;
+  text-shadow:
+    0 1px 2px rgba(0, 0, 0, 0.85),
+    0 0 6px rgba(40, 150, 255, 0.85),
+    0 0 14px rgba(20, 110, 255, 0.45);
+}
+
+/* Neutral graphite vignette (desaturated, no hue) — the grey stage recedes, the blue UI pops */
+.hangar-color-vignette {
+  position: fixed;
+  inset: 0;
+  pointer-events: none;
+  z-index: 0;
+  background:
+    linear-gradient(
+      90deg,
+      rgba(8, 9, 10, 0.62) 0%,
+      rgba(8, 9, 10, 0.32) 20%,
+      rgba(8, 9, 10, 0.0) 40%,
+      rgba(8, 9, 10, 0.0) 64%,
+      rgba(8, 9, 10, 0.34) 82%,
+      rgba(8, 9, 10, 0.62) 100%
+    ),
+    linear-gradient(
+      180deg,
+      rgba(8, 9, 10, 0.55) 0%,
+      rgba(8, 9, 10, 0.12) 16%,
+      rgba(8, 9, 10, 0.0) 34%,
+      rgba(8, 9, 10, 0.0) 72%,
+      rgba(8, 9, 10, 0.28) 88%,
+      rgba(8, 9, 10, 0.6) 100%
+    );
+  transition: opacity 0.25s ease-out;
+}
+
+.hangar-color-vignette.submenu-focus {
+  background:
+    linear-gradient(
+      90deg,
+      rgba(8, 9, 10, 0.7) 0%,
+      rgba(8, 9, 10, 0.38) 22%,
+      rgba(8, 9, 10, 0.0) 42%,
+      rgba(8, 9, 10, 0.0) 62%,
+      rgba(8, 9, 10, 0.4) 80%,
+      rgba(8, 9, 10, 0.7) 100%
+    ),
+    linear-gradient(
+      180deg,
+      rgba(8, 9, 10, 0.58) 0%,
+      rgba(8, 9, 10, 0.14) 16%,
+      rgba(8, 9, 10, 0.0) 34%,
+      rgba(8, 9, 10, 0.0) 70%,
+      rgba(8, 9, 10, 0.32) 88%,
+      rgba(8, 9, 10, 0.64) 100%
+    );
+}
+
+.standby-spine,
+.standby-header,
+.standby-left,
+.standby-right,
+.standby-footer {
+  z-index: 1;
+}
+
+/* Continuous vertical luminous spine at left: 9% */
+.standby-spine {
+  position: absolute;
+  left: 9%;
+  top: 0;
+  bottom: 0;
+  width: 1px;
+  background: linear-gradient(
+    to bottom,
+    transparent 0%,
+    rgba(232, 249, 255, 0.85) 14%,
+    #E8F9FF 50%,
+    rgba(232, 249, 255, 0.85) 86%,
+    transparent 100%
+  );
+  box-shadow: 0 0 8px #38C6FF, 0 0 18px rgba(0, 145, 255, 0.55);
+  pointer-events: none;
+}
+
+.standby-amber-marker {
+  position: absolute;
+  left: -3px;
+  top: 38%;
+  width: 7px;
+  height: 28px;
+  background: #FFB800;
+  box-shadow: 0 0 8px #FFB800, 0 0 20px rgba(255, 184, 0, 0.85);
+  transition: top 0.16s ease-out;
+}
+
+.standby-header {
+  position: absolute;
+  top: 30px;
+  left: calc(9% + 24px);
+}
+
+.standby-kicker {
+  font-family: var(--font-tech);
+  font-size: 11px;
+  letter-spacing: 0.22em;
+  color: rgba(232, 249, 255, 0.78);
+  margin-bottom: 4px;
+}
+
+.standby-game-title {
+  font-family: var(--font-title);
+  font-size: 36px;
+  font-weight: 700;
+  letter-spacing: 0.24em;
+  color: #D2ECFF;
+  pointer-events: auto;
+  display: inline-block;
+}
+
+/* Left floating STANDBY menu (zero boxes, pure transparent) */
+.standby-left {
+  position: absolute;
+  top: 29%;
+  left: calc(9% + 24px);
+  width: min(340px, 34vw);
+  background: transparent;
+}
+
+.standby-section-title {
+  font-family: var(--font-title);
+  font-size: 20px;
+  font-weight: 600;
+  letter-spacing: 0.28em;
+  color: #D2ECFF;
+  padding-bottom: 8px;
+  margin-bottom: 14px;
+  border-bottom: 1px solid rgba(232, 249, 255, 0.35);
+}
+
+.standby-nav-list {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.standby-item {
+  width: 100%;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  padding: 9px 10px 9px 6px;
+  text-align: left;
+  background: transparent;
+  border: none;
+  border-top: 1px solid transparent;
+  border-bottom: 1px solid transparent;
+  font-family: var(--font-title);
+  font-size: 15px;
+  font-weight: 600;
+  letter-spacing: 0.14em;
+  color: #B4DCFF;
+  text-shadow:
+    0 1px 2px rgba(0, 0, 0, 0.85),
+    0 0 6px rgba(40, 150, 255, 0.85),
+    0 0 14px rgba(20, 110, 255, 0.4);
+  cursor: pointer;
+  transition: color 0.14s, background 0.14s, border-color 0.14s, padding-left 0.14s;
+}
+
+.standby-item:hover:not(:disabled),
+.standby-item.active {
+  color: #FFF3CC;
+  background: linear-gradient(90deg, rgba(255, 184, 0, 0.24) 0%, transparent 100%);
+  border-top-color: rgba(255, 184, 0, 0.78);
+  border-bottom-color: rgba(255, 184, 0, 0.78);
+  padding-left: 12px;
+  text-shadow: 0 0 4px #FFF3CC, 0 0 10px #FFB800;
+}
+
+.standby-item.locked {
+  opacity: 0.45;
+  cursor: not-allowed;
+}
+
+.standby-item:disabled:not(.locked) {
+  opacity: 0.6;
+  cursor: wait;
+}
+
+.standby-item-label {
+  flex: 1;
+}
+
+.standby-item-meta {
+  font-family: var(--font-tech);
+  font-size: 11px;
+  letter-spacing: 0.12em;
+  color: #8DBDFF;
+}
+
+.standby-item.active .standby-item-meta {
+  color: #FFB800;
+}
+
+.standby-back {
+  margin-top: 6px;
+  font-size: 13px;
+  color: #8DBDFF;
+}
+
+.standby-desc {
+  margin-top: 18px;
+  font-family: var(--font-num);
+  font-size: 13px;
+  line-height: 1.45;
+  color: rgba(216, 245, 255, 0.82);
+  text-shadow: 0 1px 3px rgba(0, 0, 0, 0.9);
+}
+
+/* Right floating side-by-side Specs (ZERO dark cards or borders!) */
+.standby-right {
+  position: absolute;
+  right: 4%;
+  bottom: 66px;
+  display: flex;
+  gap: 28px;
+  align-items: flex-end;
+  background: transparent;
+}
+
+.standby-spec-col {
+  width: min(255px, 23vw);
+  background: transparent;
+}
+
+.standby-col-title {
+  font-family: var(--font-title);
+  font-size: 15px;
+  font-weight: 700;
+  letter-spacing: 0.14em;
+  color: #D2ECFF;
+  padding-bottom: 4px;
+  border-bottom: 1px solid rgba(232, 249, 255, 0.35);
+}
+
+.standby-subtag {
+  margin: 12px 0 6px;
+}
+
+.standby-ammo-grid {
+  display: grid;
+  grid-template-columns: repeat(2, 1fr);
+  gap: 6px 14px;
+  padding: 6px 0;
+  border-top: 1px solid rgba(56, 198, 255, 0.32);
+  border-bottom: 1px solid rgba(56, 198, 255, 0.32);
+  background: transparent;
+}
+
+.standby-ammo-grid > div {
+  display: flex;
+  justify-content: space-between;
+  font-family: var(--font-tech);
+  font-size: 12px;
+}
+
+.standby-ammo-grid span {
+  color: #8DBDFF;
+}
+
+.standby-ammo-grid strong {
+  font-family: var(--font-num);
+  font-size: 15px;
+  color: #D2ECFF;
+}
+
+/* Single-line discrete bottom footer */
+.standby-footer {
+  position: absolute;
+  left: calc(9% + 24px);
+  right: 4%;
+  bottom: 18px;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding-top: 8px;
+  border-top: 1px solid rgba(232, 249, 255, 0.22);
+  font-family: var(--font-tech);
+  font-size: 11px;
+  letter-spacing: 0.14em;
+  color: rgba(232, 249, 255, 0.85);
+}
+
+.standby-keys {
+  display: flex;
+  gap: 22px;
+}
+
+.standby-bgm-inline {
+  display: flex;
+  align-items: center;
+  gap: 8px;
 }
 
 .hangar-layout {

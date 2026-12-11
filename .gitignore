@@ -1,2 +1,20 @@
-/dist
+# Dependencies & Build Output
 /node_modules
+/dist
+/.vite
+
+# Environment & Logs
+.env
+.env.*
+*.log
+npm-debug.log*
+
+# OS & Editor
+.DS_Store
+Thumbs.db
+.vscode/*
+!.vscode/extensions.json
+
+# Raw source audio files in project root (already processed into public/audio/*.ogg)
+/*.wav
+/commands.mp3
