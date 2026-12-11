@@ -1,5 +1,8 @@
 import * as THREE from 'three';
 
+const resolveAssetUrl = (path: string): string =>
+  `${import.meta.env.BASE_URL}${path.replace(/^\/+/, '')}`;
+
 export type AwacsVoiceKey =
   | 'awacs_m01_intro'
   | 'awacs_m01_fuel_depot'
@@ -89,12 +92,12 @@ export class AudioManager {
   private shootSpokenForLock = false;
 
   constructor() {
-    this.menuMusic = new Audio('/audio/music/hangar_telemetry.mp3');
+    this.menuMusic = new Audio(resolveAssetUrl('/audio/music/hangar_telemetry.mp3'));
     this.menuMusic.loop = true;
     this.menuMusic.preload = 'auto';
     this.menuMusic.volume = 0;
 
-    this.gameplayMusic = new Audio('/audio/music/aerial_lockdown.mp3');
+    this.gameplayMusic = new Audio(resolveAssetUrl('/audio/music/aerial_lockdown.mp3'));
     this.gameplayMusic.loop = true;
     this.gameplayMusic.preload = 'auto';
     this.gameplayMusic.volume = 0;
@@ -296,7 +299,7 @@ export class AudioManager {
 
     const loadOne = async (url: string): Promise<AudioBuffer | null> => {
       try {
-        const res = await fetch(url);
+        const res = await fetch(resolveAssetUrl(url));
         if (!res.ok) return null;
         const arr = await res.arrayBuffer();
         return await this.ctx!.decodeAudioData(arr);

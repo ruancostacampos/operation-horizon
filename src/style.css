@@ -1,10 +1,4 @@
-@font-face {
-  font-family: 'ACES07';
-  src: url('/fonts/ACES07_Regular.ttf') format('truetype');
-  font-weight: 400 800;
-  font-style: normal;
-  font-display: swap;
-}
+/* ACES07 @font-face is declared in index.html using ./fonts/ACES07_Regular.ttf for subpath compatibility */
 
 /* ==========================================================================
    OPERATION HORIZON — Unified Aeronautical Instrumentation System (AC7)

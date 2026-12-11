@@ -35,6 +35,9 @@ export interface TerrainTextures {
   boulderNormalMap: THREE.Texture | null;
 }
 
+const resolveAssetUrl = (path: string): string =>
+  `${import.meta.env.BASE_URL}${path.replace(/^\/+/, '')}`;
+
 const MODEL_PATHS: Record<ModelKey, string> = {
   douglas_a26: '/models/aircraft/douglas_a-26_invader.glb',
   soviet_plane: '/models/aircraft/wwii_soviet_plane_with_interior.glb',
@@ -136,7 +139,7 @@ export class AssetManager {
     let completed = 0;
 
     const loadModels = keysToLoad.map(async (key) => {
-      const url = MODEL_PATHS[key];
+      const url = resolveAssetUrl(MODEL_PATHS[key]);
       try {
         const gltf = await this.loader.loadAsync(url);
         gltf.scene.traverse((child) => {
@@ -191,7 +194,7 @@ export class AssetManager {
       repeat = 1
     ): Promise<THREE.Texture | null> => {
       try {
-        const tex = await this.texLoader.loadAsync(url);
+        const tex = await this.texLoader.loadAsync(resolveAssetUrl(url));
         tex.wrapS = THREE.RepeatWrapping;
         tex.wrapT = THREE.RepeatWrapping;
         if (repeat > 1) tex.repeat.set(repeat, repeat);
