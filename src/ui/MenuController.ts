@@ -6,6 +6,7 @@ export interface MenuCallbacks {
   onStart: () => void;
   onResume: () => void;
   onRestart: () => void;
+  onAbortToHangar: () => void;
   onSelectAircraft: (aircraft: AircraftModelKey) => void;
   onSelectLoadout: (loadout: MissileLoadoutKey) => void;
   onSelectMission?: (missionId: MissionId) => void;
@@ -265,9 +266,19 @@ export class MenuController {
       callbacks.onMenuLaunch?.();
       callbacks.onRestart();
     });
+    this.mustGet('btn-abort-pause').addEventListener('click', () => {
+      callbacks.onMenuBack?.();
+      this.setSubmenu('root');
+      callbacks.onAbortToHangar();
+    });
     this.mustGet('btn-restart-debrief').addEventListener('click', () => {
       callbacks.onMenuLaunch?.();
       callbacks.onRestart();
+    });
+    this.mustGet('btn-hangar-debrief').addEventListener('click', () => {
+      callbacks.onMenuBack?.();
+      this.setSubmenu('root');
+      callbacks.onAbortToHangar();
     });
 
     this.planeA26Btn.addEventListener('click', () => {

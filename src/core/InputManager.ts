@@ -98,7 +98,7 @@ export class InputManager {
       if (e.code === 'KeyF' || e.code === 'Enter') this.missileQueued = true;
       if (e.code === 'KeyR' || e.code === 'KeyC' || e.code === 'Tab') this.cycleTargetQueued = true;
       if (e.code === 'KeyX' || e.code === 'KeyG') this.flareQueued = true;
-      if (e.code === 'Escape') this.pauseQueued = true;
+      if (e.code === 'Escape' || e.code === 'KeyP') this.pauseQueued = true;
     }
     this.keys.add(e.code);
   };

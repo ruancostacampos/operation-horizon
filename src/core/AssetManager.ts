@@ -264,6 +264,8 @@ export class AssetManager {
   }
 
   private extractA26Propellers(rawScene: THREE.Group): void {
+    rawScene.updateMatrixWorld(true);
+
     const leftHub = new THREE.Vector3(-5.68, 2.89, -0.72);
     const rightHub = new THREE.Vector3(-5.68, -2.89, -0.72);
 
@@ -287,9 +289,14 @@ export class AssetManager {
       }
     });
 
+    const vA = new THREE.Vector3();
+    const vB = new THREE.Vector3();
+    const vC = new THREE.Vector3();
+
     for (const mesh of meshesToInspect) {
+      mesh.updateMatrix();
       const geom = mesh.geometry;
-      const pos = geom.attributes.position;
+      const pos = geom.attributes.position as THREE.BufferAttribute | undefined;
       const idx = geom.index;
       if (!pos || !idx) continue;
 
@@ -298,26 +305,30 @@ export class AssetManager {
       const rightIndices: number[] = [];
 
       const arr = idx.array;
+      const m = mesh.matrix;
       let strippedWires = false;
+
       for (let i = 0; i < arr.length; i += 3) {
         const a = arr[i];
         const b = arr[i + 1];
         const c = arr[i + 2];
-        const ax = pos.getX(a), ay = pos.getY(a), az = pos.getZ(a);
-        const bx = pos.getX(b), by = pos.getY(b), bz = pos.getZ(b);
-        const cxv = pos.getX(c), cyv = pos.getY(c), czv = pos.getZ(c);
+
+        // Apply mesh.matrix so quantized GLB coordinates map back to exact model meters!
+        vA.fromBufferAttribute(pos, a).applyMatrix4(m);
+        vB.fromBufferAttribute(pos, b).applyMatrix4(m);
+        vC.fromBufferAttribute(pos, c).applyMatrix4(m);
 
         // Surgically strip long ultra-thin radio antenna wire triangles (8.63m & 3.17m long, ~2.8mm thin)
-        const d1 = Math.hypot(ax - bx, ay - by, az - bz);
-        const d2 = Math.hypot(bx - cxv, by - cyv, bz - czv);
-        const d3 = Math.hypot(cxv - ax, cyv - ay, czv - az);
-        if (Math.max(d1, d2, d3) > 2.8 && Math.min(d1, d2, d3) < 0.008) {
+        const d1 = vA.distanceTo(vB);
+        const d2 = vB.distanceTo(vC);
+        const d3 = vC.distanceTo(vA);
+        if (Math.max(d1, d2, d3) > 2.8 && Math.min(d1, d2, d3) < 0.012) {
           strippedWires = true;
           continue;
         }
 
-        const cx = (ax + bx + cxv) / 3;
-        const cy = (ay + by + cyv) / 3;
+        const cx = (vA.x + vB.x + vC.x) / 3;
+        const cy = (vA.y + vB.y + vC.y) / 3;
 
         if (cx < -5.45 && cy > 1.1) {
           leftIndices.push(a, b, c);
@@ -340,8 +351,20 @@ export class AssetManager {
 
       const buildPropPart = (triIndices: number[], hub: THREE.Vector3): THREE.Mesh => {
         const subGeom = geom.clone();
+        // De-quantize Int16/normalized position attribute to Float32Array so applyMatrix4 & translate never truncate!
+        const srcPos = subGeom.attributes.position as THREE.BufferAttribute;
+        const floatArr = new Float32Array(srcPos.count * 3);
+        const tmp = new THREE.Vector3();
+        for (let k = 0; k < srcPos.count; k++) {
+          tmp.fromBufferAttribute(srcPos, k).applyMatrix4(m).sub(hub);
+          floatArr[k * 3] = tmp.x;
+          floatArr[k * 3 + 1] = tmp.y;
+          floatArr[k * 3 + 2] = tmp.z;
+        }
+        subGeom.setAttribute('position', new THREE.BufferAttribute(floatArr, 3));
         subGeom.setIndex(triIndices);
-        subGeom.translate(-hub.x, -hub.y, -hub.z);
+        subGeom.computeBoundingBox();
+        subGeom.computeBoundingSphere();
         const propMesh = new THREE.Mesh(subGeom, mesh.material);
         propMesh.castShadow = true;
         propMesh.receiveShadow = true;

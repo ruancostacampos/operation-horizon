@@ -139,6 +139,7 @@ export class GameEngine {
       onStart: () => this.startSortie(),
       onResume: () => this.resumeSortie(),
       onRestart: () => this.restartMission(),
+      onAbortToHangar: () => this.returnToHangar(),
       onSelectAircraft: (aircraft) => this.selectPlayerAircraft(aircraft),
       onSelectLoadout: (loadout) => {
         this.weapons.setLoadout(loadout);
@@ -471,6 +472,8 @@ export class GameEngine {
     this.setColorGradingMode('hangar');
     this.player.reset(new THREE.Vector3(0, 2.55, 0));
     this.player.mesh.visible = true;
+    this.camera.fov = 68;
+    this.camera.updateProjectionMatrix();
     this.audio.setPaused(true);
   }
 
@@ -601,6 +604,7 @@ export class GameEngine {
     this.watchSixCooldown = 8;
     this.fuelRadioCooldown = 0;
     this.weapons.reset();
+    this.collision.clearCooldowns();
     this.particles.clear();
     this.hud.clearMarkers();
     this.loadLevel();
@@ -637,10 +641,32 @@ export class GameEngine {
     this.menu.syncState(this.mission.state);
   }
 
+  private returnToHangar(): void {
+    this.audio.clearAwacsQueue();
+    this.audio.clearAllEnemyAudio();
+    this.audio.setPaused(true);
+    this.input.setFlightActive(false);
+    this.weapons.reset();
+    this.collision.clearCooldowns();
+    this.particles.clear();
+    this.hud.clearMarkers();
+    this.hud.setVisible(false);
+    this.cinematicOverlay?.classList.add('hidden');
+    this.victorySlowMoTimer = 0;
+    this.victoryTimer = 0;
+    this.victoryDebriefShown = false;
+    this.victoryStats = null;
+    this.mission.reset(false, this.selectedMissionId);
+    this.enterHangarMode();
+    this.audio.setMusicMode('menu');
+    this.menu.syncState('briefing');
+  }
+
   private restartMission(): void {
     this.requestFullscreenSafe();
     this.audio.init();
     this.weapons.reset();
+    this.collision.clearCooldowns();
     this.particles.clear();
     this.hud.clearMarkers();
     this.cinematicOverlay?.classList.add('hidden');
@@ -895,6 +921,71 @@ export class GameEngine {
       this.audio.setPaused(true);
       this.audio.playVoice('aircraft_lost', 0.95);
       this.mission.triggerDefeat();
+    }
+
+    // Mid-air aircraft-to-aircraft collisions (sensitive parts destroy both; wingtip-only = scrape damage)
+    const airHits = this.collision.checkAircraftCollisions(this.player, this.level.enemyJets, dt);
+    for (const hit of airHits) {
+      if (hit.a === this.player) {
+        if (!this.player.isAlive || !hit.b.isAlive) continue;
+        if (hit.severity === 'critical') {
+          // Sensitive zone impact -> BOTH aircraft destroyed immediately
+          hit.b.takeDamage(hit.b.maxHp);
+          this.particles.spawnExplosion(hit.b.position, 2.2);
+          this.particles.spawnExplosion(hit.impactPoint, 2.4);
+          handleEnemyDestroyed(hit.b, 'MID-AIR');
+
+          this.player.takeDamage(this.player.maxHp);
+          this.player.mesh.visible = false;
+          this.particles.spawnExplosion(this.player.position, 2.5);
+          this.audio.playExplosion(1.25);
+          this.hud.showBanner('MID-AIR COLLISION // AIRCRAFT DESTROYED', 2200);
+          this.audio.setPaused(true);
+          this.audio.playVoice('aircraft_lost', 0.95);
+          this.mission.triggerDefeat();
+        } else {
+          // Glancing wingtip-to-wingtip collision -> heavy structural damage + bounce separation
+          const sepDir = new THREE.Vector3().subVectors(this.player.position, hit.b.position);
+          if (sepDir.lengthSq() < 0.001) sepDir.set(1, 0.3, 0);
+          sepDir.normalize();
+          this.player.position.addScaledVector(sepDir, 4.5);
+          hit.b.position.addScaledVector(sepDir, -4.5);
+
+          const grazeDamage = 35;
+          this.particles.spawnHitSpark(hit.impactPoint);
+          this.particles.spawnExplosion(hit.impactPoint, 0.95);
+          this.audio.playExplosion(0.75);
+
+          const enemyKilled = hit.b.takeDamage(grazeDamage);
+          if (enemyKilled) {
+            this.particles.spawnExplosion(hit.b.position, 1.8);
+            handleEnemyDestroyed(hit.b, 'COLLISION');
+          }
+
+          const playerKilled = this.player.takeDamage(grazeDamage);
+          if (playerKilled) {
+            this.player.mesh.visible = false;
+            this.particles.spawnExplosion(this.player.position, 2.4);
+            this.audio.playExplosion(1.2);
+            this.hud.showBanner('MID-AIR COLLISION // AIRCRAFT DESTROYED', 2200);
+            this.audio.setPaused(true);
+            this.audio.playVoice('aircraft_lost', 0.95);
+            this.mission.triggerDefeat();
+          } else {
+            this.hud.showBanner(`WARNING // WINGTIP COLLISION -${grazeDamage}%`, 1500);
+            this.audio.playVoice('aircraft_damaged', 0.92);
+          }
+        }
+      } else {
+        // Enemy vs Enemy critical mid-air collision -> both destroyed
+        if (!hit.a.isAlive || !hit.b.isAlive) continue;
+        this.particles.spawnExplosion(hit.impactPoint, 2.2);
+        this.audio.playExplosion(0.9);
+        hit.a.takeDamage(hit.a.maxHp);
+        hit.b.takeDamage(hit.b.maxHp);
+        handleEnemyDestroyed(hit.a, 'MID-AIR');
+        handleEnemyDestroyed(hit.b, 'MID-AIR');
+      }
     }
 
     const nearestMissileDist = this.weapons.getNearestEnemyMissileDistance(this.player);

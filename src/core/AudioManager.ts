@@ -161,6 +161,9 @@ export class AudioManager {
   public setMusicMode(mode: 'menu' | 'gameplay' | 'none'): void {
     const changed = this.currentMusicMode !== mode;
     this.currentMusicMode = mode;
+    if (mode === 'menu') {
+      this.musicDuckFactor = 1.0;
+    }
     if (changed && mode === 'gameplay') {
       this.gameplayMusic.currentTime = 0;
     }
