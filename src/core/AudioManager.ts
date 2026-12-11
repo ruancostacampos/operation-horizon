@@ -1,0 +1,877 @@
+import * as THREE from 'three';
+
+type CockpitVoiceKey =
+  | 'pull_up'
+  | 'missile_alert'
+  | 'target_locked'
+  | 'shoot'
+  | 'aircraft_damaged'
+  | 'target_destroyed'
+  | 'mission_accomplished'
+  | 'aircraft_lost';
+
+export class AudioManager {
+  public readonly listener = new THREE.AudioListener();
+
+  private ctx: AudioContext | null = null;
+  private masterGain: GainNode | null = null;
+  private alertBusGain: GainNode | null = null;
+
+  // Sampled engine loop (engine_loop.ogg) + low-pass filter
+  private engineBuffer: AudioBuffer | null = null;
+  private engineSource: AudioBufferSourceNode | null = null;
+  private engineGain: GainNode | null = null;
+  private engineFilter: BiquadFilterNode | null = null;
+
+  // Fallback synth oscillator until engine_loop.ogg decodes
+  private fallbackOsc: OscillatorNode | null = null;
+  private fallbackGain: GainNode | null = null;
+
+  // Weapon & loop SFX buffers
+  private cannonBuffer: AudioBuffer | null = null;
+  private cannonSource: AudioBufferSourceNode | null = null;
+  private cannonGain: GainNode | null = null;
+  private missileLaunchBuffer: AudioBuffer | null = null;
+  private explosionBuffer: AudioBuffer | null = null;
+  private stallAlertBuffer: AudioBuffer | null = null;
+  private stallAlertSource: AudioBufferSourceNode | null = null;
+  private stallAlertGain: GainNode | null = null;
+  private lockToneBuffer: AudioBuffer | null = null;
+  private lockToneSource: AudioBufferSourceNode | null = null;
+  private lockToneGain: GainNode | null = null;
+
+  // New cockpit radio voice buffers (8 processed OGG clips)
+  private readonly voiceBuffers = new Map<CockpitVoiceKey, AudioBuffer>();
+
+  // Single-channel priority voice system (Ace Combat "Betty" avionics style)
+  private activeVoiceSource: AudioBufferSourceNode | null = null;
+  private activeVoicePriority = 0;
+  private activeVoiceEndTime = 0;
+
+  // 3D positional audio on enemy aircraft
+  private readonly enemyPositionalAudios = new Map<THREE.Object3D, THREE.PositionalAudio>();
+  private readonly pendingEnemyMeshes = new Set<THREE.Object3D>();
+
+  // Background Music (streaming HTMLAudioElement with smooth crossfade)
+  private readonly menuMusic: HTMLAudioElement;
+  private readonly gameplayMusic: HTMLAudioElement;
+  private currentMusicMode: 'menu' | 'gameplay' | 'none' = 'none';
+  private musicVolume = 0.32;
+  private musicMuted = false;
+  private musicDuckFactor = 1.0;
+
+  private buffersLoading = false;
+  private isPausedState = true;
+  private muted = false;
+
+  // Per-event cooldowns so callouts never spam
+  private readonly voiceCooldowns = new Map<CockpitVoiceKey, number>();
+  private missileBeepCooldown = 0;
+  private wasLocked = false;
+  private lockedHoldTime = 0;
+  private shootSpokenForLock = false;
+
+  constructor() {
+    this.menuMusic = new Audio('/audio/music/hangar_telemetry.mp3');
+    this.menuMusic.loop = true;
+    this.menuMusic.preload = 'auto';
+    this.menuMusic.volume = 0;
+
+    this.gameplayMusic = new Audio('/audio/music/aerial_lockdown.mp3');
+    this.gameplayMusic.loop = true;
+    this.gameplayMusic.preload = 'auto';
+    this.gameplayMusic.volume = 0;
+
+    try {
+      const savedVol = localStorage.getItem('aceweb_bgm_vol');
+      if (savedVol !== null) {
+        const parsed = Number(savedVol);
+        if (!Number.isNaN(parsed)) this.musicVolume = THREE.MathUtils.clamp(parsed, 0, 1);
+      }
+      this.musicMuted = localStorage.getItem('aceweb_bgm_muted') === '1';
+    } catch {
+      // ignore storage restrictions
+    }
+
+    // Unlock menu BGM on first user gesture anywhere in the window
+    const unlockOnce = (): void => {
+      if (this.currentMusicMode !== 'none') {
+        this.applyMusicPlayback();
+      }
+      window.removeEventListener('pointerdown', unlockOnce);
+      window.removeEventListener('keydown', unlockOnce);
+    };
+    window.addEventListener('pointerdown', unlockOnce, { passive: true });
+    window.addEventListener('keydown', unlockOnce, { passive: true });
+  }
+
+  public getMusicSettings(): { volume: number; muted: boolean } {
+    return { volume: this.musicVolume, muted: this.musicMuted };
+  }
+
+  public setMusicVolume(vol: number): void {
+    this.musicVolume = THREE.MathUtils.clamp(vol, 0, 1);
+    if (this.musicVolume > 0 && this.musicMuted) {
+      this.musicMuted = false;
+    }
+    try {
+      localStorage.setItem('aceweb_bgm_vol', String(this.musicVolume));
+      localStorage.setItem('aceweb_bgm_muted', this.musicMuted ? '1' : '0');
+    } catch {
+      // ignore
+    }
+    this.applyMusicVolumes();
+  }
+
+  public setMusicMuted(muted: boolean): void {
+    this.musicMuted = muted;
+    try {
+      localStorage.setItem('aceweb_bgm_muted', this.musicMuted ? '1' : '0');
+    } catch {
+      // ignore
+    }
+    this.applyMusicPlayback();
+  }
+
+  public toggleMusicMute(): boolean {
+    this.setMusicMuted(!this.musicMuted);
+    return this.musicMuted;
+  }
+
+  public setMusicMode(mode: 'menu' | 'gameplay' | 'none'): void {
+    const changed = this.currentMusicMode !== mode;
+    this.currentMusicMode = mode;
+    if (changed && mode === 'gameplay') {
+      this.gameplayMusic.currentTime = 0;
+    }
+    this.applyMusicPlayback();
+  }
+
+  private applyMusicPlayback(): void {
+    const targetTrack =
+      this.currentMusicMode === 'menu'
+        ? this.menuMusic
+        : this.currentMusicMode === 'gameplay'
+          ? this.gameplayMusic
+          : null;
+    const otherTrack = targetTrack === this.menuMusic ? this.gameplayMusic : this.menuMusic;
+
+    if (!otherTrack.paused) {
+      otherTrack.pause();
+    }
+
+    if (!targetTrack || this.musicMuted) {
+      if (targetTrack && !targetTrack.paused) targetTrack.pause();
+      return;
+    }
+
+    this.applyMusicVolumes();
+    if (targetTrack.paused) {
+      targetTrack.play().catch(() => {
+        // Browser autoplay policy will resume on next user gesture
+      });
+    }
+  }
+
+  private applyMusicVolumes(): void {
+    const effective = this.musicMuted ? 0 : this.musicVolume * this.musicDuckFactor;
+    this.menuMusic.volume = this.currentMusicMode === 'menu' ? effective : 0;
+    this.gameplayMusic.volume = this.currentMusicMode === 'gameplay' ? effective : 0;
+  }
+
+  public init(): void {
+    this.ctx = this.listener.context as AudioContext;
+    if (this.ctx.state === 'suspended') {
+      void this.ctx.resume();
+    }
+
+    if (!this.masterGain) {
+      this.masterGain = this.ctx.createGain();
+      this.masterGain.gain.value = 0.42;
+      this.masterGain.connect(this.ctx.destination);
+
+      // Dedicated loud alert bus so missile RWR beeps & critical warnings cut cleanly over engine/music
+      this.alertBusGain = this.ctx.createGain();
+      this.alertBusGain.gain.value = 0.85;
+      this.alertBusGain.connect(this.ctx.destination);
+
+      this.setupEngineChain();
+    }
+
+    if (!this.buffersLoading && (!this.engineBuffer || !this.lockToneBuffer)) {
+      void this.loadAudioBuffers();
+    }
+  }
+
+  private setupEngineChain(): void {
+    if (!this.ctx || !this.masterGain) return;
+
+    this.engineFilter = this.ctx.createBiquadFilter();
+    this.engineFilter.type = 'lowpass';
+    this.engineFilter.frequency.value = 800;
+
+    this.engineGain = this.ctx.createGain();
+    this.engineGain.gain.value = 0.0;
+
+    this.engineFilter.connect(this.engineGain);
+    this.engineGain.connect(this.masterGain);
+
+    this.fallbackGain = this.ctx.createGain();
+    this.fallbackGain.gain.value = 0.14;
+    this.fallbackOsc = this.ctx.createOscillator();
+    this.fallbackOsc.type = 'sawtooth';
+    this.fallbackOsc.frequency.value = 68;
+    this.fallbackOsc.connect(this.fallbackGain);
+    this.fallbackGain.connect(this.engineFilter);
+    this.fallbackOsc.start();
+  }
+
+  private startSampledEngineLoop(): void {
+    if (!this.ctx || !this.engineFilter || !this.engineBuffer || this.engineSource) return;
+
+    if (this.fallbackOsc) {
+      try {
+        this.fallbackOsc.stop();
+        this.fallbackOsc.disconnect();
+      } catch {
+        // ignore
+      }
+      this.fallbackOsc = null;
+    }
+    if (this.fallbackGain) {
+      this.fallbackGain.disconnect();
+      this.fallbackGain = null;
+    }
+
+    const src = this.ctx.createBufferSource();
+    src.buffer = this.engineBuffer;
+    src.loop = true;
+    src.playbackRate.value = 1.0;
+    src.connect(this.engineFilter);
+    src.start();
+    this.engineSource = src;
+  }
+
+  private async loadAudioBuffers(): Promise<void> {
+    if (!this.ctx || this.buffersLoading) return;
+    this.buffersLoading = true;
+
+    const loadOne = async (url: string): Promise<AudioBuffer | null> => {
+      try {
+        const res = await fetch(url);
+        if (!res.ok) return null;
+        const arr = await res.arrayBuffer();
+        return await this.ctx!.decodeAudioData(arr);
+      } catch (err) {
+        console.warn(`[AudioManager] Could not load ${url}:`, err);
+        return null;
+      }
+    };
+
+    const voiceKeys: CockpitVoiceKey[] = [
+      'pull_up',
+      'missile_alert',
+      'target_locked',
+      'shoot',
+      'aircraft_damaged',
+      'target_destroyed',
+      'mission_accomplished',
+      'aircraft_lost',
+    ];
+
+    const [engineBuf, cannonBuf, launchBuf, explosionBuf, stallBuf, lockToneBuf, ...voices] = await Promise.all([
+      loadOne('/audio/engine_loop.ogg'),
+      loadOne('/audio/cannon_fire.ogg'),
+      loadOne('/audio/missile_fire.ogg'),
+      loadOne('/audio/explosion.ogg'),
+      loadOne('/audio/stall-alert.mp3'),
+      loadOne('/audio/lock_tone.ogg'),
+      ...voiceKeys.map((k) => loadOne(`/audio/${k}.ogg`)),
+    ]);
+
+    this.engineBuffer = engineBuf;
+    this.cannonBuffer = cannonBuf;
+    this.missileLaunchBuffer = launchBuf;
+    this.explosionBuffer = explosionBuf;
+    this.stallAlertBuffer = stallBuf;
+    this.lockToneBuffer = lockToneBuf;
+
+    voiceKeys.forEach((key, idx) => {
+      const buf = voices[idx];
+      if (buf) this.voiceBuffers.set(key, buf);
+    });
+
+    this.buffersLoading = false;
+
+    if (this.engineBuffer) {
+      this.startSampledEngineLoop();
+      for (const mesh of this.pendingEnemyMeshes) {
+        this.attachEnemyEngineAudio(mesh);
+      }
+      this.pendingEnemyMeshes.clear();
+    }
+  }
+
+  public attachEnemyEngineAudio(enemyMesh: THREE.Object3D): void {
+    if (this.enemyPositionalAudios.has(enemyMesh)) return;
+    if (!this.engineBuffer) {
+      this.pendingEnemyMeshes.add(enemyMesh);
+      return;
+    }
+
+    const positional = new THREE.PositionalAudio(this.listener);
+    positional.setBuffer(this.engineBuffer);
+    positional.setLoop(true);
+    positional.setRefDistance(50);
+    positional.setRolloffFactor(1.4);
+    positional.setMaxDistance(1500);
+    positional.setVolume(0.85);
+    positional.setPlaybackRate(1.08 + Math.random() * 0.14);
+
+    enemyMesh.add(positional);
+    if (!this.isPausedState && !this.muted) {
+      positional.play();
+    }
+    this.enemyPositionalAudios.set(enemyMesh, positional);
+  }
+
+  public detachEnemyEngineAudio(enemyMesh: THREE.Object3D): void {
+    this.pendingEnemyMeshes.delete(enemyMesh);
+    const positional = this.enemyPositionalAudios.get(enemyMesh);
+    if (!positional) return;
+    if (positional.isPlaying) {
+      positional.stop();
+    }
+    enemyMesh.remove(positional);
+    positional.disconnect();
+    this.enemyPositionalAudios.delete(enemyMesh);
+  }
+
+  public clearAllEnemyAudio(): void {
+    for (const [mesh] of this.enemyPositionalAudios) {
+      this.detachEnemyEngineAudio(mesh);
+    }
+    this.pendingEnemyMeshes.clear();
+  }
+
+  public setPaused(paused: boolean): void {
+    this.isPausedState = paused;
+    this.musicDuckFactor = paused ? 0.45 : 1.0;
+    this.applyMusicVolumes();
+    if (!this.ctx || !this.engineGain) return;
+    const now = this.ctx.currentTime;
+
+    if (paused) {
+      this.engineGain.gain.setTargetAtTime(0, now, 0.08);
+      this.setStallAlert(false);
+      this.setCannonFiring(false);
+      this.setLockToneLoop(false);
+      for (const posAudio of this.enemyPositionalAudios.values()) {
+        if (posAudio.isPlaying) posAudio.pause();
+      }
+    } else if (!this.muted) {
+      for (const posAudio of this.enemyPositionalAudios.values()) {
+        if (!posAudio.isPlaying) posAudio.play();
+      }
+    }
+  }
+
+  private getVoicePriority(key: CockpitVoiceKey): number {
+    switch (key) {
+      case 'mission_accomplished':
+      case 'aircraft_lost':
+        return 10;
+      case 'missile_alert':
+        return 9;
+      case 'pull_up':
+        return 8;
+      case 'aircraft_damaged':
+        return 6;
+      case 'target_destroyed':
+        return 5;
+      case 'target_locked':
+        return 4;
+      case 'shoot':
+        return 3;
+    }
+  }
+
+  private getVoiceCooldownSeconds(key: CockpitVoiceKey): number {
+    switch (key) {
+      case 'missile_alert':
+        return 3.8;
+      case 'pull_up':
+        return 4.2;
+      case 'aircraft_damaged':
+        return 4.0;
+      case 'target_destroyed':
+        return 2.4;
+      case 'target_locked':
+        return 4.5;
+      case 'shoot':
+        return 5.0;
+      default:
+        return 0;
+    }
+  }
+
+  /**
+   * Plays a cockpit voice callout through a single prioritized avionics channel
+   * so callouts never talk over each other (Ace Combat style).
+   */
+  public playVoice(key: CockpitVoiceKey, volume = 0.88): boolean {
+    if (!this.ctx || !this.masterGain || this.muted) return false;
+    const buf = this.voiceBuffers.get(key);
+    if (!buf) return false;
+
+    const now = this.ctx.currentTime;
+    const priority = this.getVoicePriority(key);
+    const cdLeft = this.voiceCooldowns.get(key) ?? 0;
+    if (cdLeft > 0 && priority < 10) return false;
+
+    const isVoiceBusy = this.activeVoiceSource !== null && now < this.activeVoiceEndTime;
+    if (isVoiceBusy) {
+      // Only interrupt currently playing voice if the new alert has strictly higher priority
+      if (priority <= this.activeVoicePriority) {
+        return false;
+      }
+      this.stopActiveVoice();
+    }
+
+    const src = this.ctx.createBufferSource();
+    src.buffer = buf;
+    const gain = this.ctx.createGain();
+    gain.gain.value = volume;
+    src.connect(gain);
+    // Route high-priority cockpit warnings through the loud alert bus
+    const bus = priority >= 8 && this.alertBusGain ? this.alertBusGain : this.masterGain;
+    gain.connect(bus);
+    src.start(now);
+
+    this.activeVoiceSource = src;
+    this.activeVoicePriority = priority;
+    this.activeVoiceEndTime = now + buf.duration + 0.12;
+    this.voiceCooldowns.set(key, this.getVoiceCooldownSeconds(key));
+
+    src.onended = () => {
+      if (this.activeVoiceSource === src) {
+        this.activeVoiceSource = null;
+        this.activeVoicePriority = 0;
+        this.activeVoiceEndTime = 0;
+      }
+    };
+    return true;
+  }
+
+  private stopActiveVoice(): void {
+    if (!this.activeVoiceSource) return;
+    try {
+      this.activeVoiceSource.stop();
+      this.activeVoiceSource.disconnect();
+    } catch {
+      // ignore
+    }
+    this.activeVoiceSource = null;
+    this.activeVoicePriority = 0;
+    this.activeVoiceEndTime = 0;
+  }
+
+  private setLockToneLoop(active: boolean): void {
+    if (!this.ctx || !this.masterGain || this.muted) {
+      this.stopLockToneSource();
+      return;
+    }
+
+    if (active) {
+      if (this.lockToneSource) return;
+      if (this.lockToneBuffer) {
+        const src = this.ctx.createBufferSource();
+        src.buffer = this.lockToneBuffer;
+        src.loop = true;
+
+        const gain = this.ctx.createGain();
+        gain.gain.value = 0.24;
+
+        src.connect(gain);
+        gain.connect(this.masterGain);
+        src.start();
+
+        this.lockToneSource = src;
+        this.lockToneGain = gain;
+      }
+    } else {
+      this.stopLockToneSource();
+    }
+  }
+
+  private stopLockToneSource(): void {
+    if (this.lockToneSource) {
+      try {
+        this.lockToneSource.stop();
+        this.lockToneSource.disconnect();
+      } catch {
+        // ignore
+      }
+      this.lockToneSource = null;
+    }
+    if (this.lockToneGain) {
+      this.lockToneGain.disconnect();
+      this.lockToneGain = null;
+    }
+  }
+
+  public setStallAlert(active: boolean): void {
+    if (!this.ctx || !this.masterGain || this.muted) {
+      this.stopStallAlertSource();
+      return;
+    }
+
+    if (active) {
+      if (this.stallAlertSource) return;
+      if (this.stallAlertBuffer) {
+        const src = this.ctx.createBufferSource();
+        src.buffer = this.stallAlertBuffer;
+        src.loop = true;
+
+        const gain = this.ctx.createGain();
+        gain.gain.value = 0.72;
+
+        src.connect(gain);
+        gain.connect(this.masterGain);
+        src.start();
+
+        this.stallAlertSource = src;
+        this.stallAlertGain = gain;
+      }
+    } else {
+      this.stopStallAlertSource();
+    }
+  }
+
+  private stopStallAlertSource(): void {
+    if (this.stallAlertSource) {
+      try {
+        this.stallAlertSource.stop();
+        this.stallAlertSource.disconnect();
+      } catch {
+        // ignore
+      }
+      this.stallAlertSource = null;
+    }
+    if (this.stallAlertGain) {
+      this.stallAlertGain.disconnect();
+      this.stallAlertGain = null;
+    }
+  }
+
+  public updateEngine(
+    throttle: number,
+    dt: number,
+    isLocked: boolean,
+    isPullUp: boolean,
+    nearestMissileDist: number | null,
+    isStalling: boolean
+  ): void {
+    if (!this.ctx || !this.engineGain || !this.engineFilter || this.muted) {
+      return;
+    }
+
+    const now = this.ctx.currentTime;
+    const t = THREE.MathUtils.clamp(throttle, 0, 1);
+    const isMissileIncoming = nearestMissileDist !== null;
+
+    // Dynamic pitch: 0.75 (idle) -> 1.45 (full throttle)
+    const dynamicPitch = 0.75 + t * 0.7;
+    if (this.engineSource) {
+      this.engineSource.playbackRate.setTargetAtTime(dynamicPitch, now, 0.08);
+    } else if (this.fallbackOsc) {
+      this.fallbackOsc.frequency.setTargetAtTime(58 + t * 95, now, 0.08);
+    }
+
+    // Dynamic low-pass filter: 800 Hz -> 4000 Hz
+    const filterFreq = 800 + Math.pow(t, 1.5) * 3200;
+    this.engineFilter.frequency.setTargetAtTime(filterFreq, now, 0.08);
+    this.engineGain.gain.setTargetAtTime(0.18 + t * 0.24, now, 0.08);
+
+    // Tick down per-voice cooldowns
+    for (const [k, v] of this.voiceCooldowns.entries()) {
+      if (v > 0) this.voiceCooldowns.set(k, Math.max(0, v - dt));
+    }
+    this.missileBeepCooldown = Math.max(0, this.missileBeepCooldown - dt);
+
+    // Duck lock tone gently while a high-priority cockpit voice is speaking
+    const emergencySpeaking =
+      this.activeVoiceSource !== null && now < this.activeVoiceEndTime && this.activeVoicePriority >= 8;
+    this.setLockToneLoop(isLocked);
+    if (this.lockToneGain) {
+      this.lockToneGain.gain.setTargetAtTime(emergencySpeaking ? 0.14 : 0.36, now, 0.05);
+    }
+
+    // Priority order for continuous hazard alerts:
+    // 1. MISSILE ALERT (P9) + loud, unmistakable RWR bi-tone alert accelerating with proximity
+    if (isMissileIncoming && nearestMissileDist !== null) {
+      this.playVoice('missile_alert', 0.95);
+      this.setStallAlert(false);
+
+      // Proximity factor: 0 (1500m away) -> 1 (< 180m imminent impact)
+      const closeness = THREE.MathUtils.clamp(1 - (nearestMissileDist - 180) / 1320, 0, 1);
+      // Accelerates from 0.36s (far) down to 0.085s (imminent impact)
+      const beepInterval = THREE.MathUtils.lerp(0.36, 0.085, Math.pow(closeness, 1.1));
+      if (this.missileBeepCooldown <= 0) {
+        this.playMissileRwrBeep(closeness);
+        this.missileBeepCooldown = beepInterval;
+      }
+    } else if (isPullUp) {
+      this.missileBeepCooldown = 0;
+      this.playVoice('pull_up', 0.92);
+      this.setStallAlert(false);
+    } else {
+      this.missileBeepCooldown = 0;
+      this.setStallAlert(isStalling);
+    }
+
+    // Lock-on & Shoot voice callouts only fire when no hazard alert is active
+    if (isLocked && !isMissileIncoming && !isPullUp && !isStalling) {
+      if (!this.wasLocked) {
+        this.playVoice('target_locked', 0.82);
+        this.lockedHoldTime = 0;
+        this.shootSpokenForLock = false;
+      }
+      this.lockedHoldTime += dt;
+      if (!this.shootSpokenForLock && this.lockedHoldTime >= 1.25) {
+        if (this.playVoice('shoot', 0.82)) {
+          this.shootSpokenForLock = true;
+        }
+      }
+    } else if (!isLocked) {
+      this.lockedHoldTime = 0;
+      this.shootSpokenForLock = false;
+    }
+    this.wasLocked = isLocked;
+  }
+
+  public setCannonFiring(active: boolean): void {
+    if (!this.ctx || !this.masterGain || this.muted) {
+      this.stopCannonSource();
+      return;
+    }
+
+    if (active) {
+      if (this.cannonSource) return;
+      if (this.cannonBuffer) {
+        const now = this.ctx.currentTime;
+        const src = this.ctx.createBufferSource();
+        src.buffer = this.cannonBuffer;
+        src.loop = true;
+
+        const gain = this.ctx.createGain();
+        gain.gain.setValueAtTime(0.01, now);
+        gain.gain.linearRampToValueAtTime(0.62, now + 0.018);
+
+        src.connect(gain);
+        gain.connect(this.masterGain);
+        src.start();
+
+        this.cannonSource = src;
+        this.cannonGain = gain;
+      }
+    } else {
+      this.stopCannonSource();
+    }
+  }
+
+  private stopCannonSource(): void {
+    if (!this.cannonSource) return;
+    const src = this.cannonSource;
+    const gain = this.cannonGain;
+    this.cannonSource = null;
+    this.cannonGain = null;
+
+    if (this.ctx && gain) {
+      const now = this.ctx.currentTime;
+      gain.gain.cancelScheduledValues(now);
+      gain.gain.setValueAtTime(gain.gain.value, now);
+      gain.gain.linearRampToValueAtTime(0.001, now + 0.045);
+      setTimeout(() => {
+        try {
+          src.stop();
+          src.disconnect();
+          gain.disconnect();
+        } catch {
+          // ignore
+        }
+      }, 60);
+    } else {
+      try {
+        src.stop();
+        src.disconnect();
+      } catch {
+        // ignore
+      }
+    }
+  }
+
+  public playMissileFire(volumeScale = 1.0, speedFactor = 0.5): void {
+    if (!this.ctx || !this.masterGain || this.muted) return;
+
+    const sf = THREE.MathUtils.clamp(speedFactor, 0, 1);
+
+    if (this.missileLaunchBuffer) {
+      const src = this.ctx.createBufferSource();
+      src.buffer = this.missileLaunchBuffer;
+      // Modulate missile ignition pitch with aircraft speed (0.88 at slow -> 1.32 at max speed)
+      src.playbackRate.value = 0.88 + sf * 0.44 + (Math.random() - 0.5) * 0.04;
+
+      const filter = this.ctx.createBiquadFilter();
+      filter.type = 'lowpass';
+      filter.frequency.value = 1800 + sf * 3800;
+
+      const gain = this.ctx.createGain();
+      gain.gain.value = (0.78 + sf * 0.18) * volumeScale;
+
+      src.connect(filter);
+      filter.connect(gain);
+      gain.connect(this.masterGain);
+      src.start();
+      return;
+    }
+
+    const now = this.ctx.currentTime;
+    const bufferSize = Math.floor(this.ctx.sampleRate * 0.45);
+    const buffer = this.ctx.createBuffer(1, bufferSize, this.ctx.sampleRate);
+    const data = buffer.getChannelData(0);
+    for (let i = 0; i < bufferSize; i++) {
+      data[i] = (Math.random() * 2 - 1) * Math.exp(-i / (bufferSize * 0.45));
+    }
+
+    const noise = this.ctx.createBufferSource();
+    noise.buffer = buffer;
+
+    const filter = this.ctx.createBiquadFilter();
+    filter.type = 'bandpass';
+    filter.frequency.setValueAtTime(900, now);
+    filter.frequency.exponentialRampToValueAtTime(240, now + 0.45);
+
+    const gain = this.ctx.createGain();
+    gain.gain.setValueAtTime(0.42 * volumeScale, now);
+    gain.gain.exponentialRampToValueAtTime(0.01, now + 0.45);
+
+    noise.connect(filter);
+    filter.connect(gain);
+    gain.connect(this.masterGain);
+    noise.start(now);
+  }
+
+  public playExplosion(intensity = 1): void {
+    if (!this.ctx || !this.masterGain || this.muted) return;
+
+    if (this.explosionBuffer) {
+      const src = this.ctx.createBufferSource();
+      src.buffer = this.explosionBuffer;
+      src.playbackRate.value = 0.92 + Math.random() * 0.18;
+
+      const gain = this.ctx.createGain();
+      gain.gain.value = Math.min(1.0, 0.85 * intensity);
+
+      src.connect(gain);
+      gain.connect(this.masterGain);
+      src.start();
+      return;
+    }
+
+    const now = this.ctx.currentTime;
+    const duration = 0.75;
+    const bufferSize = Math.floor(this.ctx.sampleRate * duration);
+    const buffer = this.ctx.createBuffer(1, bufferSize, this.ctx.sampleRate);
+    const data = buffer.getChannelData(0);
+    for (let i = 0; i < bufferSize; i++) {
+      data[i] = (Math.random() * 2 - 1) * Math.pow(1 - i / bufferSize, 1.6);
+    }
+
+    const noise = this.ctx.createBufferSource();
+    noise.buffer = buffer;
+
+    const filter = this.ctx.createBiquadFilter();
+    filter.type = 'lowpass';
+    filter.frequency.setValueAtTime(340, now);
+    filter.frequency.exponentialRampToValueAtTime(48, now + duration);
+
+    const gain = this.ctx.createGain();
+    gain.gain.setValueAtTime(0.55 * intensity, now);
+    gain.gain.exponentialRampToValueAtTime(0.005, now + duration);
+
+    noise.connect(filter);
+    filter.connect(gain);
+    gain.connect(this.masterGain);
+    noise.start(now);
+  }
+
+  public playFlarePop(): void {
+    this.playTone(520, 0.06, 'sawtooth', 0.18);
+    setTimeout(() => this.playTone(420, 0.06, 'sawtooth', 0.16), 65);
+    setTimeout(() => this.playTone(360, 0.08, 'sawtooth', 0.14), 130);
+  }
+
+  /**
+   * Loud, unmistakable Ace Combat / military RWR missile warning chirp:
+   * dual-harmonic piercing alert routed through alertBusGain so it cuts over engine & BGM.
+   */
+  private playMissileRwrBeep(closeness: number): void {
+    if (!this.ctx || !this.alertBusGain || this.muted) return;
+    const now = this.ctx.currentTime;
+    const dur = THREE.MathUtils.lerp(0.085, 0.048, closeness);
+    const baseFreq = 1950 + closeness * 420;
+
+    const osc1 = this.ctx.createOscillator();
+    const osc2 = this.ctx.createOscillator();
+    osc1.type = 'square';
+    osc2.type = 'sawtooth';
+    osc1.frequency.setValueAtTime(baseFreq, now);
+    osc2.frequency.setValueAtTime(baseFreq * 1.33, now); // tense military fourth interval
+
+    const filter = this.ctx.createBiquadFilter();
+    filter.type = 'bandpass';
+    filter.frequency.value = baseFreq * 1.1;
+    filter.Q.value = 1.6;
+
+    const gain = this.ctx.createGain();
+    const peak = 0.48 + closeness * 0.18;
+    gain.gain.setValueAtTime(0.01, now);
+    gain.gain.linearRampToValueAtTime(peak, now + 0.006);
+    gain.gain.setValueAtTime(peak, now + dur * 0.72);
+    gain.gain.exponentialRampToValueAtTime(0.001, now + dur);
+
+    osc1.connect(filter);
+    osc2.connect(filter);
+    filter.connect(gain);
+    gain.connect(this.alertBusGain);
+
+    osc1.start(now);
+    osc2.start(now);
+    osc1.stop(now + dur + 0.01);
+    osc2.stop(now + dur + 0.01);
+  }
+
+  public playTargetSwitch(): void {
+    this.playTone(980, 0.045, 'sine', 0.12);
+  }
+
+  public playHitMarker(): void {
+    this.playTone(1320, 0.035, 'triangle', 0.15);
+  }
+
+  private playTone(freq: number, duration: number, type: OscillatorType, volume: number): void {
+    if (!this.ctx || !this.masterGain || this.muted) return;
+    const now = this.ctx.currentTime;
+    const osc = this.ctx.createOscillator();
+    const gain = this.ctx.createGain();
+    osc.type = type;
+    osc.frequency.setValueAtTime(freq, now);
+    gain.gain.setValueAtTime(volume, now);
+    gain.gain.exponentialRampToValueAtTime(0.001, now + duration);
+    osc.connect(gain);
+    gain.connect(this.masterGain);
+    osc.start(now);
+    osc.stop(now + duration + 0.01);
+  }
+}

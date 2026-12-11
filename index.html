@@ -1,0 +1,420 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>ACE WEB 3D — Combate Aéreo Tático</title>
+    <link rel="preconnect" href="https://fonts.googleapis.com" />
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+    <link
+      href="https://fonts.googleapis.com/css2?family=Oxanium:wght@500;600;700&family=Rajdhani:wght@500;600;700&family=Share+Tech+Mono&display=swap"
+      rel="stylesheet"
+    />
+  </head>
+  <body>
+    <canvas id="game-canvas"></canvas>
+
+    <!-- HUD Aeronáutico Unificado — Identidade Ace Combat 7 -->
+    <div id="hud-layer" class="hidden">
+      <!-- 1. Mission Information & Flight Data (Topo Esquerdo — Moldura Parcial) -->
+      <div id="hud-top-left" class="ac-module ac-frame-tl">
+        <div class="ac-module-tag">OP // IRON SKY</div>
+        <div class="ac-telemetry-row">
+          <span class="ac-key">TIME</span>
+          <span id="hud-mission-timer" class="ac-val">00:00:00</span>
+        </div>
+        <div class="ac-telemetry-row">
+          <span class="ac-key">SCORE</span>
+          <span id="hud-score" class="ac-val">000000</span>
+        </div>
+        <div class="ac-divider"></div>
+        <div id="hud-target-info" class="ac-target-readout">TARGET ---</div>
+        <div class="ac-sub-obj">
+          <span id="hud-obj-air">AIR 04</span>
+          <span class="ac-sep">/</span>
+          <span id="hud-obj-tgt">TGT 06</span>
+        </div>
+      </div>
+
+      <!-- 2. Heading Indicator (Topo Central — Fita de Bússola Vetorial) -->
+      <div id="hud-heading-bar" class="ac-heading-module">
+        <div class="ac-compass-ticks">
+          <span></span><span></span><span></span><span></span><span class="major"></span>
+          <span></span><span></span><span></span><span></span><span class="major"></span>
+          <span></span><span></span><span></span><span></span><span class="major"></span>
+          <span></span><span></span><span></span><span></span>
+        </div>
+        <div class="ac-heading-readout">
+          <span class="ac-hdg-arrow">&#9662;</span>
+          <span id="hud-heading-value">000</span>
+        </div>
+      </div>
+
+      <!-- Banner Luminoso DESTROYED -->
+      <div id="hud-destroyed-flash" class="hidden">DESTROYED</div>
+
+      <!-- 3. Targeting Reticle SVG & Pitch Ladder (Centro Óptico) -->
+      <div id="hud-center">
+        <div id="pitch-ladder-mask">
+          <div id="pitch-ladder"></div>
+        </div>
+
+        <svg id="hud-reticle-svg" class="ac7-reticle-svg" viewBox="0 0 220 220" width="220" height="220">
+          <defs>
+            <filter id="ac7-svg-glow" x="-30%" y="-30%" width="160%" height="160%">
+              <feGaussianBlur stdDeviation="1.6" result="blur" />
+              <feMerge>
+                <feMergeNode in="blur" />
+                <feMergeNode in="SourceGraphic" />
+              </feMerge>
+            </filter>
+          </defs>
+
+          <!-- Anel Externo Segmentado + Marcas Cardeais e Diagonais -->
+          <g class="reticle-outer" filter="url(#ac7-svg-glow)">
+            <circle cx="110" cy="110" r="76" fill="none" stroke-width="1" stroke-dasharray="28 14" opacity="0.58" />
+            <line x1="110" y1="24" x2="110" y2="35" stroke-width="1" />
+            <line x1="110" y1="185" x2="110" y2="196" stroke-width="1" />
+            <line x1="24" y1="110" x2="35" y2="110" stroke-width="1" />
+            <line x1="185" y1="110" x2="196" y2="110" stroke-width="1" />
+            <line x1="52" y1="52" x2="59" y2="59" stroke-width="1" opacity="0.65" />
+            <line x1="168" y1="52" x2="161" y2="59" stroke-width="1" opacity="0.65" />
+            <line x1="52" y1="168" x2="59" y2="161" stroke-width="1" opacity="0.65" />
+            <line x1="168" y1="168" x2="161" y2="161" stroke-width="1" opacity="0.65" />
+          </g>
+
+          <!-- Anel Interno de Travamento (fecha e gira em --ac-red ao travar) -->
+          <g id="lock-circle" class="reticle-lock-ring" filter="url(#ac7-svg-glow)">
+            <circle cx="110" cy="110" r="56" fill="none" stroke-width="1.1" stroke-dasharray="16 10" />
+            <polygon points="110,48 113,54 107,54" />
+            <polygon points="110,172 113,166 107,166" />
+          </g>
+
+          <!-- Flight Path Vector (-o-) Vetorial Central -->
+          <g class="reticle-fpv" filter="url(#ac7-svg-glow)">
+            <circle cx="110" cy="110" r="5.5" fill="none" stroke-width="1.1" />
+            <line x1="110" y1="97" x2="110" y2="104.5" stroke-width="1.1" />
+            <line x1="89" y1="110" x2="104.5" y2="110" stroke-width="1.1" />
+            <line x1="115.5" y1="110" x2="131" y2="110" stroke-width="1.1" />
+            <circle cx="110" cy="110" r="1.2" />
+          </g>
+        </svg>
+
+        <div id="hud-shoot-badge" class="hidden">SHOOT</div>
+      </div>
+
+      <!-- 4. Speed Indicator (Esquerda do Centro — Régua + Pentágono Vetorial) -->
+      <div id="hud-left-panel" class="ac-gauge left">
+        <div class="ac-gauge-scale left">
+          <span></span><span class="mid"></span><span></span><span class="mid"></span><span></span>
+        </div>
+        <div class="ac-gauge-body">
+          <div class="ac-gauge-header">
+            <span class="ac-gauge-label">SPD</span>
+            <span class="ac-gauge-unit">KTS</span>
+          </div>
+          <div class="ac7-pentagon-wrap left-pointer">
+            <svg class="ac7-pentagon-svg" viewBox="0 0 104 34" preserveAspectRatio="none">
+              <polygon points="1,1 88,1 102,17 88,33 1,33" />
+            </svg>
+            <span id="hud-speed">320</span>
+          </div>
+        </div>
+      </div>
+
+      <!-- 5. Altitude Indicator (Direita do Centro — Pentágono Vetorial + Régua) -->
+      <div id="hud-right-panel" class="ac-gauge right">
+        <div class="ac-gauge-body">
+          <div class="ac-gauge-header right">
+            <span class="ac-gauge-unit">FT</span>
+            <span class="ac-gauge-label">ALT</span>
+          </div>
+          <div class="ac7-pentagon-wrap right-pointer">
+            <svg class="ac7-pentagon-svg" viewBox="0 0 104 34" preserveAspectRatio="none">
+              <polygon points="16,1 103,1 103,33 16,33 2,17" />
+            </svg>
+            <span id="hud-altitude">1200</span>
+          </div>
+        </div>
+        <div class="ac-gauge-scale right">
+          <span></span><span class="mid"></span><span></span><span class="mid"></span><span></span>
+        </div>
+      </div>
+
+      <!-- 6. Priority Warning Module (1º MISSILE -> 2º PULL UP -> 3º STALL) -->
+      <div id="hud-priority-alert" class="hidden">
+        <div id="hud-alert-title" class="warning-title">MISSILE ALERT</div>
+        <div id="hud-alert-sub" class="warning-sub">PRESS [X] FLARES // HIGH-G TURN</div>
+        <div id="hud-alert-secondary" class="warning-secondary hidden"></div>
+      </div>
+
+      <!-- Status Banner -->
+      <div id="hud-status-banner" class="hidden"></div>
+
+      <!-- 7. Tactical Radar (Inferior Esquerdo — Moldura Parcial + Canvas 2D) -->
+      <div id="hud-radar-container" class="ac-radar-module">
+        <div class="ac-radar-header">
+          <span>RDR // TACTICAL</span>
+          <span class="ac-radar-range">4.0KM</span>
+        </div>
+        <canvas id="hud-radar" class="ac7-radar-screen" width="188" height="188"></canvas>
+      </div>
+
+      <!-- 8. Weapons Status (Inferior Direito — Moldura Parcial + Silhueta SVG) -->
+      <div id="hud-weapons-panel" class="ac-module ac-frame-br">
+        <div class="ac-module-tag right">WPN // SYS</div>
+        <div class="ac7-wpn-list">
+          <div class="ac7-wpn-row">
+            <span class="ac7-wpn-name">GUN</span>
+            <span id="hud-gun-count" class="ac7-wpn-val">800</span>
+          </div>
+          <div class="ac7-wpn-row active-wpn">
+            <span class="ac7-wpn-name">&gt;<span id="hud-msl-name">MSL</span></span>
+            <span id="hud-msl-count" class="ac7-wpn-val">24</span>
+          </div>
+          <div class="ac7-wpn-row">
+            <span class="ac7-wpn-name">FLR</span>
+            <span id="hud-flr-count" class="ac7-wpn-val">06</span>
+          </div>
+          <div class="ac7-wpn-row">
+            <span class="ac7-wpn-name">DMG</span>
+            <span id="hud-hp-pct" class="ac7-wpn-val">0%</span>
+          </div>
+        </div>
+
+        <div class="ac-divider"></div>
+
+        <div class="ac7-aircraft-status">
+          <svg id="hud-msl-tube-1" class="ac7-msl-svg ready" viewBox="0 0 18 60" width="15" height="50">
+            <polygon points="9,2 14,14 12,14 12,48 16,55 12,55 9,52 6,55 2,55 6,48 6,14 4,14" />
+          </svg>
+
+          <svg id="hud-plane-silhouette" class="ac7-plane-svg" viewBox="0 0 80 80" width="64" height="64">
+            <polygon
+              points="40,4 44,18 46,30 74,46 74,52 46,44 45,60 58,69 58,74 43,69 40,75 37,69 22,74 22,69 35,60 34,44 6,52 6,46 34,30 36,18"
+            />
+          </svg>
+
+          <svg id="hud-msl-tube-2" class="ac7-msl-svg ready" viewBox="0 0 18 60" width="15" height="50">
+            <polygon points="9,2 14,14 12,14 12,48 16,55 12,55 9,52 6,55 2,55 6,48 6,14 4,14" />
+          </svg>
+        </div>
+
+        <div id="hud-selected-target-footer" class="ac7-target-footer">NO TARGET &#9658;</div>
+      </div>
+
+      <!-- Feed de Combate (Topo Direito) -->
+      <div id="hud-kill-feed"></div>
+
+      <!-- 9. Target Identification (Marcadores Projetados 3D -> 2D) -->
+      <div id="hud-markers-layer"></div>
+    </div>
+
+    <!-- Camada Cinemática de Vitória (Ace Combat style) -->
+    <div id="cinematic-overlay" class="hidden">
+      <div class="letterbox-bar top"></div>
+      <div class="cinematic-banner">
+        <div class="cinematic-sub">OPERATION IRON SKY // ALL TARGETS DESTROYED</div>
+        <div class="cinematic-title">MISSION ACCOMPLISHED</div>
+      </div>
+      <div class="letterbox-bar bottom"></div>
+    </div>
+
+    <!-- Menus: Briefing / Hangar / Pausa / Debriefing — Modo 2: Ciano Holográfico AC7 -->
+    <div id="menu-overlay" class="hangar-mode">
+      <div id="menu-briefing" class="hangar-layout">
+        <!-- Coluna Esquerda: Título + Navegação vertical (.ac7-vertical-rail) + Descrição -->
+        <div class="hangar-left-col">
+          <div class="hangar-top-badge">
+            <div class="ac7-bracket-tag">[ STRATCOM // OPERATION IRON SKY ]</div>
+            <h1 id="hangar-secret-title" class="ac7-os-glow">ACE WEB 3D</h1>
+            <div class="hangar-tabs">
+              <button id="tab-hangar" class="os-tab active" type="button">[ HANGAR / SORTIE ]</button>
+              <button id="tab-briefing" class="os-tab" type="button">[ MISSION BRIEFING ]</button>
+            </div>
+            <div class="bgm-control-bar">
+              <button id="btn-bgm-mute" class="bgm-mute-btn" type="button">BGM: ON</button>
+              <input id="slider-bgm-vol" class="bgm-slider" type="range" min="0" max="100" value="32" />
+              <span id="label-bgm-vol" class="bgm-vol-val">32%</span>
+            </div>
+          </div>
+
+          <!-- Painel Esquerdo do Hangar: SELECT AIRCRAFT + SELECT SP WEAPON -->
+          <div id="view-hangar-left" class="hangar-nav-stack">
+            <div class="os-section-header ac7-os-glow">SELECT AIRCRAFT</div>
+            <div id="aircraft-rail" class="ac7-vertical-rail" style="--rail-cursor-y: 12%">
+              <button id="btn-plane-a26" class="ac7-list-item active" type="button">
+                <span class="cat-badge attacker">ATT</span>
+                <div class="item-text">
+                  <strong>DOUGLAS A-26 INVADER</strong>
+                  <span>Twin-Engine Heavy Attacker</span>
+                </div>
+              </button>
+              <button id="btn-plane-soviet" class="ac7-list-item" type="button">
+                <span class="cat-badge fighter">FTR</span>
+                <div class="item-text">
+                  <strong>CAÇA SOVIÉTICO WWII</strong>
+                  <span>Agile Air Superiority Fighter</span>
+                </div>
+              </button>
+            </div>
+
+            <div class="os-section-header ac7-os-glow" style="margin-top: 16px">SELECT SP WEAPON</div>
+            <div id="weapon-rail" class="ac7-vertical-rail" style="--rail-cursor-y: 8%">
+              <button id="btn-msl-std" class="ac7-list-item active" type="button" data-msl="MSL">
+                <span class="cat-badge multirole">MSL</span>
+                <div class="item-text">
+                  <div class="msl-head">
+                    <strong>MSL — STANDARD (1x)</strong>
+                    <span class="badge-unlocked">EQUIPADO</span>
+                  </div>
+                  <span>Trava e dispara 1 alvo por vez.</span>
+                </div>
+              </button>
+
+              <button id="btn-msl-2aam" class="ac7-list-item locked" type="button" data-msl="2AAM" disabled>
+                <span class="cat-badge multirole">2AAM</span>
+                <div class="item-text">
+                  <div class="msl-head">
+                    <strong>2AAM — DUAL LOCK (2x)</strong>
+                    <span class="badge-locked">BLOQUEADO</span>
+                  </div>
+                  <span>Trava e dispara 2 mísseis simultâneos.</span>
+                </div>
+              </button>
+
+              <button id="btn-msl-4aam" class="ac7-list-item locked" type="button" data-msl="4AAM" disabled>
+                <span class="cat-badge fighter">4AAM</span>
+                <div class="item-text">
+                  <div class="msl-head">
+                    <strong>4AAM — QUAD LOCK (4x)</strong>
+                    <span class="badge-locked">BLOQUEADO</span>
+                  </div>
+                  <span>Trava e dispara 4 mísseis simultâneos.</span>
+                </div>
+              </button>
+            </div>
+
+            <p id="hangar-plane-desc" class="hangar-flavor-desc">
+              Bombardeiro leve bimotor de ataque ao solo com blindagem reforçada e alta estabilidade em mergulhos.
+            </p>
+          </div>
+
+          <!-- Painel Esquerdo do Briefing Tático -->
+          <div id="view-briefing-left" class="briefing-col hidden">
+            <div class="briefing-block">
+              <div class="ac7-bracket-tag">[ OPERATION NAME ]</div>
+              <div class="briefing-val ac7-os-glow">OPERATION IRON SKY</div>
+            </div>
+            <div class="briefing-block">
+              <div class="ac7-bracket-tag">[ OPERATION OBJECTIVE ]</div>
+              <div class="briefing-val">Neutralizar a patrulha aérea hostil e destruir os 6 alvos terrestres estratégicos (TGT) da base militar inimiga.</div>
+            </div>
+            <div class="briefing-block">
+              <div class="ac7-bracket-tag">[ DATE / TIME ]</div>
+              <div class="briefing-val">10.Dec.2026 1500</div>
+            </div>
+            <div class="briefing-block">
+              <div class="ac7-bracket-tag">[ AREA ]</div>
+              <div class="briefing-val">IRON VALLEY AIRBASE // 0°28'18"S 45°34'15"W</div>
+            </div>
+            <div class="briefing-block">
+              <div class="ac7-bracket-tag">[ SKY CONDITIONS ]</div>
+              <div class="briefing-val">CLEAR DAYLIGHT • SCATTERED CUMULUS</div>
+            </div>
+          </div>
+        </div>
+
+        <!-- Coluna Direita: Especificações 6 barras (L invertido) + Ammo + Decolar -->
+        <div class="hangar-panel menu-card">
+          <div class="os-crosshair tl"></div>
+          <div class="os-crosshair tr"></div>
+          <div class="os-crosshair bl"></div>
+          <div class="os-crosshair br"></div>
+
+          <!-- Vista Hangar Direita -->
+          <div id="view-hangar-right">
+            <div class="plane-header-row">
+              <div>
+                <div id="hangar-plane-name" class="specs-title ac7-os-glow">DOUGLAS A-26 INVADER</div>
+                <div id="hangar-plane-role" class="ac7-bracket-tag">[ ATTACK / HEAVY FIGHTER • SKIN:01 ]</div>
+              </div>
+            </div>
+
+            <div class="ac7-bracket-tag" style="margin: 12px 0 8px">[ AIRCRAFT SPECIFICATIONS ]</div>
+            <div class="specs-bars six-bars">
+              <div class="spec-row"><span>SPEED</span><div class="spec-bar"><div id="spec-spd" style="width: 78%"></div></div><span class="spec-cap">┘</span></div>
+              <div class="spec-row"><span>MOBILITY</span><div class="spec-bar"><div id="spec-mob" style="width: 72%"></div></div><span class="spec-cap">┘</span></div>
+              <div class="spec-row"><span>STABILITY</span><div class="spec-bar"><div id="spec-stb" style="width: 86%"></div></div><span class="spec-cap">┘</span></div>
+              <div class="spec-row"><span>AIR-TO-AIR</span><div class="spec-bar"><div id="spec-a2a" style="width: 74%"></div></div><span class="spec-cap">┘</span></div>
+              <div class="spec-row"><span>AIR-TO-GROUND</span><div class="spec-bar"><div id="spec-a2g" style="width: 92%"></div></div><span class="spec-cap">┘</span></div>
+              <div class="spec-row"><span>DEFENSE</span><div class="spec-bar"><div id="spec-arm" style="width: 88%"></div></div><span class="spec-cap">┘</span></div>
+            </div>
+
+            <div class="ac7-bracket-tag" style="margin: 14px 0 6px">[ WEAPONS AMMO ]</div>
+            <div class="ammo-grid">
+              <div><span>GUN</span><strong>800</strong></div>
+              <div><span>MSL</span><strong id="hangar-ammo-msl">24</strong></div>
+              <div><span>FLR</span><strong>06</strong></div>
+              <div><span>SP.W</span><strong id="hangar-ammo-spw">MSL</strong></div>
+            </div>
+          </div>
+
+          <!-- Vista Briefing Direita: Contagem Tabular de Inimigos -->
+          <div id="view-briefing-right" class="hidden">
+            <div class="ac7-bracket-tag">[ ALL ENEMIES ]</div>
+            <div class="enemy-count-table">
+              <div><span>AIR(TGT):</span><strong>4(4)</strong></div>
+              <div><span>GROUND(TGT):</span><strong>6(6)</strong></div>
+              <div><span>NAVAL(TGT):</span><strong>0(0)</strong></div>
+              <div class="table-divider"></div>
+              <div class="total-row"><span>TOTAL:</span><strong>10(10)</strong></div>
+            </div>
+            <div class="ac7-bracket-tag" style="margin-top: 14px">[ COORDINATES ]</div>
+            <div class="briefing-coords">X=020.00  Y=620.00 // SECTOR ALPHA</div>
+          </div>
+
+          <div class="controls-grid compact" style="margin-top: 14px">
+            <div><kbd>W/S</kbd> Pitch • <kbd>A/D</kbd> Roll • <kbd>Q/E</kbd> Yaw</div>
+            <div><kbd>Shift/Ctrl</kbd> ou <kbd>Scroll</kbd> Vel • <kbd>X</kbd> Flares</div>
+            <div><kbd>Clique Esq / Espaço</kbd> M134 • <kbd>Clique Dir / F</kbd> Míssil • <kbd>R/Tab</kbd> Alvo</div>
+          </div>
+
+          <div class="menu-actions">
+            <button id="btn-start" class="btn-primary" disabled>CARREGANDO MODELOS 3D...</button>
+          </div>
+        </div>
+      </div>
+
+      <div id="menu-pause" class="menu-card hidden">
+        <div class="os-crosshair tl"></div>
+        <div class="os-crosshair br"></div>
+        <div class="menu-tag">[ SYSTEM PAUSED ]</div>
+        <h2>MISSÃO PAUSADA</h2>
+        <div class="bgm-control-bar pause-bgm">
+          <button id="btn-bgm-mute-pause" class="bgm-mute-btn" type="button">BGM: ON</button>
+          <input id="slider-bgm-vol-pause" class="bgm-slider" type="range" min="0" max="100" value="32" />
+          <span id="label-bgm-vol-pause" class="bgm-vol-val">32%</span>
+        </div>
+        <div class="menu-actions">
+          <button id="btn-resume" class="btn-primary">RETOMAR VOO</button>
+          <button id="btn-restart-pause" class="btn-secondary">REINICIAR MISSÃO</button>
+        </div>
+      </div>
+
+      <div id="menu-debrief" class="menu-card hidden">
+        <div class="os-crosshair tl"></div>
+        <div class="os-crosshair br"></div>
+        <div id="debrief-tag" class="menu-tag">[ MISSION COMPLETE ]</div>
+        <h2 id="debrief-title">VITÓRIA AÉREA</h2>
+        <p id="debrief-summary" class="menu-desc"></p>
+        <div id="debrief-stats" class="stats-grid"></div>
+        <div class="menu-actions">
+          <button id="btn-restart-debrief" class="btn-primary">NOVA SORTIE</button>
+        </div>
+      </div>
+    </div>
+
+    <script type="module" src="/src/main.ts"></script>
+  </body>
+</html>

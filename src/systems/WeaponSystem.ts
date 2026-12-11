@@ -1,0 +1,331 @@
+import * as THREE from 'three';
+import { Entity } from '../entities/Entity';
+import { PlayerJet } from '../entities/PlayerJet';
+import { EnemyJet } from '../entities/EnemyJet';
+import { Missile } from '../entities/Missile';
+import { AudioManager } from '../core/AudioManager';
+import { AssetManager } from '../core/AssetManager';
+import { ParticleSystem } from './ParticleSystem';
+
+export type MissileLoadoutKey = 'MSL' | '2AAM' | '4AAM';
+
+export interface GunBullet {
+  mesh: THREE.Mesh;
+  velocity: THREE.Vector3;
+  life: number;
+  damage: number;
+  isAlive: boolean;
+}
+
+export class WeaponSystem {
+  public readonly activeMissiles: Missile[] = [];
+  public readonly activeBullets: GunBullet[] = [];
+
+  public selectedTarget: Entity | null = null;
+  public lockedTargets: Entity[] = [];
+  public isLocked = false;
+  public loadout: MissileLoadoutKey = 'MSL';
+  public missileAmmo = 24;
+  public gunAmmo = 800;
+  public flareAmmo = 6;
+  public flareCooldown = 0;
+  public readonly flareReloadTime = 3.5;
+
+  public readonly tubeCooldowns: [number, number] = [0, 0];
+  public readonly tubeReloadTime = 3.0;
+
+  private readonly scene: THREE.Scene;
+  private readonly audio: AudioManager;
+  private readonly particles: ParticleSystem;
+  private readonly assets: AssetManager;
+  private gunCooldown = 0;
+  private gunSide = 1;
+  private missileSlotCounter = 0;
+
+  private readonly bulletGeom = new THREE.BoxGeometry(0.28, 0.28, 8.5);
+  private readonly bulletMat = new THREE.MeshBasicMaterial({ color: 0xffe478 });
+  private readonly forwardVec = new THREE.Vector3();
+  private readonly toTargetVec = new THREE.Vector3();
+
+  private readonly lockMaxRange = 2500;
+  private readonly lockCosThreshold = Math.cos(THREE.MathUtils.degToRad(20));
+
+  constructor(scene: THREE.Scene, audio: AudioManager, particles: ParticleSystem, assets: AssetManager) {
+    this.scene = scene;
+    this.audio = audio;
+    this.particles = particles;
+    this.assets = assets;
+  }
+
+  public reset(): void {
+    for (const m of this.activeMissiles) {
+      this.scene.remove(m.mesh);
+    }
+    this.activeMissiles.length = 0;
+
+    for (const b of this.activeBullets) {
+      this.scene.remove(b.mesh);
+    }
+    this.activeBullets.length = 0;
+
+    this.selectedTarget = null;
+    this.lockedTargets = [];
+    this.isLocked = false;
+    this.missileAmmo = this.loadout === '4AAM' ? 40 : this.loadout === '2AAM' ? 32 : 24;
+    this.gunAmmo = 800;
+    this.flareAmmo = 6;
+    this.flareCooldown = 0;
+    this.tubeCooldowns[0] = 0;
+    this.tubeCooldowns[1] = 0;
+    this.gunCooldown = 0;
+  }
+
+  public setLoadout(loadout: MissileLoadoutKey): void {
+    this.loadout = loadout;
+    this.missileAmmo = loadout === '4AAM' ? 40 : loadout === '2AAM' ? 32 : 24;
+  }
+
+  public getMaxLocks(): number {
+    return this.loadout === '4AAM' ? 4 : this.loadout === '2AAM' ? 2 : 1;
+  }
+
+  private sortTargetsByAim(player: PlayerJet, enemies: Entity[]): Entity[] {
+    player.getForward(this.forwardVec);
+    const dir = new THREE.Vector3();
+
+    return enemies
+      .filter((e) => e.isAlive && e.isTargetable)
+      .map((e) => {
+        dir.subVectors(e.position, player.position);
+        const dist = Math.max(dir.length(), 1);
+        const dot = dir.divideScalar(dist).dot(this.forwardVec); // 1 = dead-center on reticle, -1 = directly behind
+        // Slight distance tie-breaker so among equally centered targets, closer wins
+        const score = dot - Math.min(dist / 20000, 0.15);
+        return { entity: e, score };
+      })
+      .sort((a, b) => b.score - a.score)
+      .map((item) => item.entity);
+  }
+
+  public cycleTarget(player: PlayerJet, enemies: Entity[]): void {
+    const ranked = this.sortTargetsByAim(player, enemies);
+
+    if (ranked.length === 0) {
+      this.selectedTarget = null;
+      this.isLocked = false;
+      return;
+    }
+
+    // Ace Combat style: if the target closest to the reticle is not currently selected,
+    // snap straight to it; otherwise advance to the next closest target to the reticle.
+    if (!this.selectedTarget || !this.selectedTarget.isAlive || this.selectedTarget !== ranked[0]) {
+      this.selectedTarget = ranked[0];
+    } else {
+      const idx = ranked.indexOf(this.selectedTarget);
+      this.selectedTarget = ranked[(idx + 1) % ranked.length];
+    }
+    this.audio.playTargetSwitch();
+  }
+
+  public updateTargeting(player: PlayerJet, enemies: Entity[]): void {
+    const ranked = this.sortTargetsByAim(player, enemies);
+
+    if (!this.selectedTarget || !this.selectedTarget.isAlive) {
+      this.selectedTarget = ranked[0] ?? null;
+    }
+
+    this.lockedTargets = [];
+    if (!this.selectedTarget) {
+      this.isLocked = false;
+      return;
+    }
+
+    player.getForward(this.forwardVec);
+    const maxLocks = this.getMaxLocks();
+    const cosLimit = maxLocks > 1 ? Math.cos(THREE.MathUtils.degToRad(26)) : this.lockCosThreshold;
+
+    const isInCone = (target: Entity): boolean => {
+      this.toTargetVec.subVectors(target.position, player.position);
+      const dist = this.toTargetVec.length();
+      if (dist > this.lockMaxRange || dist <= 1) return false;
+      this.toTargetVec.divideScalar(dist);
+      return this.forwardVec.dot(this.toTargetVec) >= cosLimit;
+    };
+
+    // Always prioritize primary selected target first
+    if (isInCone(this.selectedTarget)) {
+      this.lockedTargets.push(this.selectedTarget);
+    }
+
+    // For 2AAM / 4AAM, acquire additional targets inside the multi-lock cone
+    if (maxLocks > 1) {
+      for (const candidate of ranked) {
+        if (this.lockedTargets.length >= maxLocks) break;
+        if (candidate === this.selectedTarget) continue;
+        if (isInCone(candidate)) {
+          this.lockedTargets.push(candidate);
+        }
+      }
+    }
+
+    this.isLocked = this.lockedTargets.length > 0;
+  }
+
+  public tryFireGun(player: PlayerJet): void {
+    if (this.gunCooldown > 0 || this.gunAmmo <= 0 || !player.isAlive) return;
+
+    this.gunCooldown = 0.065;
+    this.gunAmmo--;
+    this.gunSide *= -1;
+
+    player.getForward(this.forwardVec);
+    const right = new THREE.Vector3(1, 0, 0).applyQuaternion(player.quaternion);
+    const origin = player.position
+      .clone()
+      .addScaledVector(this.forwardVec, 5.5)
+      .addScaledVector(right, this.gunSide * 1.15);
+
+    const mesh = new THREE.Mesh(this.bulletGeom, this.bulletMat);
+    mesh.position.copy(origin);
+    mesh.quaternion.copy(player.quaternion);
+    this.scene.add(mesh);
+
+    const speed = player.speed + 680;
+    this.activeBullets.push({
+      mesh,
+      velocity: this.forwardVec.clone().multiplyScalar(speed),
+      life: 1.8,
+      damage: 11,
+      isAlive: true,
+    });
+  }
+
+  public tryFireMissile(player: PlayerJet): number {
+    if (this.missileAmmo <= 0 || !player.isAlive) return 0;
+
+    const readyTube = this.tubeCooldowns[0] <= 0 ? 0 : this.tubeCooldowns[1] <= 0 ? 1 : -1;
+    if (readyTube === -1) return 0;
+
+    const maxVolley = this.getMaxLocks();
+    const volleyCount = Math.min(
+      this.missileAmmo,
+      this.lockedTargets.length > 0 ? Math.min(maxVolley, Math.max(1, this.lockedTargets.length)) : maxVolley === 1 ? 1 : maxVolley
+    );
+
+    this.tubeCooldowns[readyTube] = this.tubeReloadTime + (maxVolley > 1 ? 0.6 : 0);
+    this.missileAmmo -= volleyCount;
+
+    const modelKey = this.loadout === 'MSL' ? 'aim9_missile' : 'aim120_missile';
+
+    for (let i = 0; i < volleyCount; i++) {
+      const slot = this.missileSlotCounter++;
+      const origin = player.getHardpointWorldPosition(slot);
+      const target = this.lockedTargets.length > 0 ? this.lockedTargets[i % this.lockedTargets.length] : null;
+      const modelMesh = this.assets.getModel(modelKey);
+      const missile = new Missile(origin, player.quaternion, target, 'player', modelMesh);
+      this.scene.add(missile.mesh);
+      this.activeMissiles.push(missile);
+    }
+
+    const speedFactor = THREE.MathUtils.clamp(
+      (player.speed - player.minSpeed) / Math.max(1, player.maxSpeed - player.minSpeed),
+      0,
+      1
+    );
+    this.audio.playMissileFire(1.0, speedFactor);
+    return volleyCount;
+  }
+
+  public spawnEnemyMissile(shooter: EnemyJet, target: PlayerJet): void {
+    if (!shooter.isAlive || !target.isAlive) return;
+    const fwd = shooter.getForward();
+    const origin = shooter.position.clone().addScaledVector(fwd, 5.0);
+    const modelMesh = this.assets.getModel('aim9_missile');
+    const missile = new Missile(origin, shooter.quaternion, target, 'enemy', modelMesh);
+    this.scene.add(missile.mesh);
+    this.activeMissiles.push(missile);
+    this.audio.playMissileFire(0.5, 0.55);
+  }
+
+  public tryDeployFlares(player: PlayerJet): boolean {
+    if (this.flareAmmo <= 0 || this.flareCooldown > 0 || !player.isAlive) return false;
+
+    this.flareAmmo--;
+    this.flareCooldown = this.flareReloadTime;
+
+    const fwd = player.getForward();
+    const back = fwd.clone().negate();
+    const right = new THREE.Vector3(1, 0, 0).applyQuaternion(player.quaternion);
+    const decoyOrigin = player.position.clone().addScaledVector(back, 5);
+
+    this.particles.spawnFlares(decoyOrigin, right, back);
+    this.audio.playFlarePop();
+
+    // Break lock on all incoming enemy missiles within 1150m
+    for (const m of this.activeMissiles) {
+      if (m.isAlive && m.ownerFaction === 'enemy' && !m.lockBroken) {
+        if (m.mesh.position.distanceTo(player.position) <= 1150) {
+          m.breakLock(decoyOrigin);
+        }
+      }
+    }
+    return true;
+  }
+
+  public getNearestEnemyMissileDistance(player: PlayerJet): number | null {
+    if (!player.isAlive) return null;
+    let nearest = Infinity;
+    for (const m of this.activeMissiles) {
+      if (m.isAlive && m.ownerFaction === 'enemy' && !m.lockBroken && m.target === player) {
+        const d = m.mesh.position.distanceTo(player.position);
+        if (d < 1600 && d < nearest) {
+          nearest = d;
+        }
+      }
+    }
+    return nearest < Infinity ? nearest : null;
+  }
+
+  public hasIncomingEnemyMissile(player: PlayerJet): boolean {
+    return this.getNearestEnemyMissileDistance(player) !== null;
+  }
+
+  public hasPlayerMissileNear(enemy: Entity, radius = 360): boolean {
+    const rSq = radius * radius;
+    for (const m of this.activeMissiles) {
+      if (m.isAlive && m.ownerFaction === 'player' && m.target === enemy) {
+        if (m.mesh.position.distanceToSquared(enemy.position) < rSq) {
+          return true;
+        }
+      }
+    }
+    return false;
+  }
+
+  public update(dt: number): void {
+    this.gunCooldown = Math.max(0, this.gunCooldown - dt);
+    this.flareCooldown = Math.max(0, this.flareCooldown - dt);
+    this.tubeCooldowns[0] = Math.max(0, this.tubeCooldowns[0] - dt);
+    this.tubeCooldowns[1] = Math.max(0, this.tubeCooldowns[1] - dt);
+
+    for (let i = this.activeMissiles.length - 1; i >= 0; i--) {
+      const m = this.activeMissiles[i];
+      m.update(dt, (pos) => this.particles.spawnSmoke(pos));
+      if (!m.isAlive) {
+        this.scene.remove(m.mesh);
+        this.activeMissiles.splice(i, 1);
+      }
+    }
+
+    for (let i = this.activeBullets.length - 1; i >= 0; i--) {
+      const b = this.activeBullets[i];
+      b.life -= dt;
+      if (b.life <= 0 || !b.isAlive) {
+        this.scene.remove(b.mesh);
+        this.activeBullets.splice(i, 1);
+        continue;
+      }
+      b.mesh.position.addScaledVector(b.velocity, dt);
+    }
+  }
+}
