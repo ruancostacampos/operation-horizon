@@ -45,7 +45,7 @@ const MODEL_PATHS: Record<ModelKey, string> = {
   airport_hangar: '/models/structures/airport_hangar.glb',
   atc_tower: '/models/structures/air_traffic_control_tower.glb',
   rusted_tank: '/models/structures/rusted_tank_storage.glb',
-  iris_t_sam: '/models/targets/iris_t_sam/scene.gltf',
+  iris_t_sam: '/models/targets/iris_t_sam.glb',
   radar_truck: '/models/targets/renault_trm_radar_truck.glb',
   player_jet: '/models/aircraft/player_jet.glb',
   enemy_jet: '/models/aircraft/enemy_jet.glb',
@@ -300,16 +300,21 @@ export class AssetManager {
         const a = arr[i];
         const b = arr[i + 1];
         const c = arr[i + 2];
-        const cx = (pos.getX(a) + pos.getX(b) + pos.getX(c)) / 3;
-        const cy = (pos.getY(a) + pos.getY(b) + pos.getY(c)) / 3;
-        const cz = (pos.getZ(a) + pos.getZ(b) + pos.getZ(c)) / 3;
+        const ax = pos.getX(a), ay = pos.getY(a), az = pos.getZ(a);
+        const bx = pos.getX(b), by = pos.getY(b), bz = pos.getZ(b);
+        const cxv = pos.getX(c), cyv = pos.getY(c), czv = pos.getZ(c);
 
-        // Strip thin dorsal radio antenna wire stretching diagonally from cockpit mast to tail fin
-        const minWireZ = 1.08 + Math.max(0, cx + 1.4) * 0.12;
-        if (cz > minWireZ && cx > -1.4 && cx < 5.35 && Math.abs(cy) < 0.22) {
+        // Surgically strip long ultra-thin radio antenna wire triangles (8.63m & 3.17m long, ~2.8mm thin)
+        const d1 = Math.hypot(ax - bx, ay - by, az - bz);
+        const d2 = Math.hypot(bx - cxv, by - cyv, bz - czv);
+        const d3 = Math.hypot(cxv - ax, cyv - ay, czv - az);
+        if (Math.max(d1, d2, d3) > 2.8 && Math.min(d1, d2, d3) < 0.008) {
           strippedWires = true;
           continue;
         }
+
+        const cx = (ax + bx + cxv) / 3;
+        const cy = (ay + by + cyv) / 3;
 
         if (cx < -5.45 && cy > 1.1) {
           leftIndices.push(a, b, c);
