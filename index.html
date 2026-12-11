@@ -289,8 +289,8 @@
             </button>
             <button id="btn-mission-02" class="standby-item locked" type="button" disabled>
               <span class="cat-badge multirole">M02</span>
-              <span class="standby-item-label">IRON CITADEL (COMING SOON)</span>
-              <span class="badge-locked">LOCKED</span>
+              <span class="standby-item-label">OPERATION IRON TIDE</span>
+              <span id="badge-mission-02" class="badge-locked">CLEAR M01</span>
             </button>
             <button id="btn-mission-dev" class="standby-item locked hidden" type="button" disabled>
               <span class="cat-badge attacker">DEV</span>
@@ -472,9 +472,22 @@
         <p id="debrief-summary" class="menu-desc"></p>
         <div id="debrief-stats" class="stats-grid"></div>
         <div class="menu-actions">
+          <button id="btn-next-debrief" class="btn-primary hidden" type="button">NEXT MISSION: IRON TIDE</button>
           <button id="btn-restart-debrief" class="btn-primary" type="button">NEW SORTIE</button>
           <button id="btn-hangar-debrief" class="btn-secondary" type="button">RETURN TO HANGAR</button>
         </div>
+      </div>
+    </div>
+
+    <!-- Tactical Sortie Loading Overlay (hides level build & GPU shader warm-up) -->
+    <div id="sortie-loading-overlay" class="sortie-loading-overlay hidden">
+      <div class="sortie-loading-box">
+        <div class="ac7-bracket-tag">[ STRATCOM // DEPLOYING SORTIE ]</div>
+        <div id="sortie-loading-title" class="sortie-loading-title">OPERATION IRON TIDE</div>
+        <div class="sortie-loading-bar-track">
+          <div id="sortie-loading-bar" class="sortie-loading-bar-fill"></div>
+        </div>
+        <div id="sortie-loading-status" class="sortie-loading-status">INITIALIZING COMBAT SECTOR...</div>
       </div>
     </div>
 

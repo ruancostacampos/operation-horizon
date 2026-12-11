@@ -11,7 +11,14 @@ export type AwacsVoiceKey =
   | 'awacs_m01_watch_six'
   | 'awacs_m01_fighters_down'
   | 'awacs_m01_phase3_bomber'
-  | 'awacs_m01_victory';
+  | 'awacs_m01_victory'
+  | 'l2_radio_01'
+  | 'l2_radio_02'
+  | 'l2_radio_03'
+  | 'l2_radio_04'
+  | 'l2_radio_05'
+  | 'l2_radio_06'
+  | 'l2_radio_07';
 
 type CockpitVoiceKey =
   | 'pull_up'
@@ -70,10 +77,18 @@ export class AudioManager {
   private readonly enemyPositionalAudios = new Map<THREE.Object3D, THREE.PositionalAudio>();
   private readonly pendingEnemyMeshes = new Set<THREE.Object3D>();
 
-  // Background Music (streaming HTMLAudioElement with smooth crossfade)
-  private readonly menuMusic: HTMLAudioElement;
-  private readonly gameplayMusic: HTMLAudioElement;
-  private currentMusicMode: 'menu' | 'gameplay' | 'none' = 'none';
+  // Background Music (streaming HTMLAudioElements routed through Web Audio lowpass filter + smooth crossfade)
+  private readonly musicTracks = new Map<string, HTMLAudioElement>();
+  private readonly connectedMusicElements = new WeakSet<HTMLAudioElement>();
+  private musicFilter: BiquadFilterNode | null = null;
+  private cloudMuffleActive = false;
+  private activeMusicTrack: HTMLAudioElement | null = null;
+  private activeMusicUrl = '';
+  private outgoingMusicTrack: HTMLAudioElement | null = null;
+  private crossfadeRafId: number | null = null;
+  private crossfadeIncomingWeight = 1.0;
+  private crossfadeOutgoingWeight = 0.0;
+  private currentMusicMode: 'menu' | 'gameplay' | 'gameplay_l2' | 'none' = 'none';
   private musicVolume = 0.32;
   private musicMuted = false;
   private musicDuckFactor = 1.0;
@@ -92,15 +107,11 @@ export class AudioManager {
   private shootSpokenForLock = false;
 
   constructor() {
-    this.menuMusic = new Audio(resolveAssetUrl('/audio/music/hangar_telemetry.mp3'));
-    this.menuMusic.loop = true;
-    this.menuMusic.preload = 'auto';
-    this.menuMusic.volume = 0;
-
-    this.gameplayMusic = new Audio(resolveAssetUrl('/audio/music/aerial_lockdown.mp3'));
-    this.gameplayMusic.loop = true;
-    this.gameplayMusic.preload = 'auto';
-    this.gameplayMusic.volume = 0;
+    // Pre-create core BGM elements
+    this.getOrCreateMusicTrack('/audio/music/hangar_telemetry.mp3', 'auto');
+    this.getOrCreateMusicTrack('/audio/music/aerial_lockdown.mp3', 'auto');
+    this.getOrCreateMusicTrack('/audio/music/mission02_tension.ogg', 'metadata');
+    this.getOrCreateMusicTrack('/audio/music/mission02_climax.ogg', 'metadata');
 
     try {
       const savedVol = localStorage.getItem('aceweb_bgm_vol');
@@ -158,33 +169,184 @@ export class AudioManager {
     return this.musicMuted;
   }
 
-  public setMusicMode(mode: 'menu' | 'gameplay' | 'none'): void {
+  private getOrCreateMusicTrack(
+    trackUrl: string,
+    preload: 'none' | 'metadata' | 'auto' = 'auto'
+  ): HTMLAudioElement {
+    const resolved = resolveAssetUrl(trackUrl);
+    let el = this.musicTracks.get(resolved);
+    if (!el) {
+      el = new Audio();
+      el.crossOrigin = 'anonymous';
+      el.loop = true;
+      el.preload = preload;
+      el.volume = 0;
+      el.src = resolved;
+      this.musicTracks.set(resolved, el);
+    }
+    this.connectMusicElementToFilter(el);
+    return el;
+  }
+
+  private connectMusicElementToFilter(el: HTMLAudioElement): void {
+    if (!this.ctx || !this.musicFilter || this.connectedMusicElements.has(el)) return;
+    try {
+      const srcNode = this.ctx.createMediaElementSource(el);
+      srcNode.connect(this.musicFilter);
+      this.connectedMusicElements.add(el);
+    } catch {
+      // Element already connected or unsupported; direct HTMLAudioElement output still plays
+    }
+  }
+
+  /**
+   * Acoustic cloud-immersion filter: muffles background music smoothly to 800Hz
+   * when inside the cloud layer and opens back up to 20000Hz in clear air.
+   */
+  public setCloudMuffle(active: boolean): void {
+    if (this.cloudMuffleActive === active) return;
+    this.cloudMuffleActive = active;
+    if (!this.ctx || !this.musicFilter) return;
+    const now = this.ctx.currentTime;
+    this.musicFilter.frequency.setTargetAtTime(active ? 800 : 20000, now, 0.25);
+  }
+
+  /**
+   * Smoothly crossfades from the currently playing music track to `newTrackUrl` over `duration` seconds.
+   * If `newTrackUrl` is already playing, the call is ignored so the loop never restarts.
+   */
+  public crossfadeMusic(newTrackUrl: string, duration = 2.5): void {
+    const resolved = resolveAssetUrl(newTrackUrl);
+    if (
+      resolved === this.activeMusicUrl &&
+      this.activeMusicTrack &&
+      !this.activeMusicTrack.paused
+    ) {
+      return;
+    }
+
+    const incoming = this.getOrCreateMusicTrack(newTrackUrl, 'auto');
+    const prevOutgoing = this.outgoingMusicTrack;
+    if (prevOutgoing && prevOutgoing !== incoming && prevOutgoing !== this.activeMusicTrack) {
+      prevOutgoing.volume = 0;
+      prevOutgoing.pause();
+    }
+
+    if (this.crossfadeRafId !== null) {
+      cancelAnimationFrame(this.crossfadeRafId);
+      this.crossfadeRafId = null;
+    }
+
+    const outgoing = this.activeMusicTrack && this.activeMusicTrack !== incoming ? this.activeMusicTrack : null;
+    this.outgoingMusicTrack = outgoing;
+    this.activeMusicTrack = incoming;
+    this.activeMusicUrl = resolved;
+
+    incoming.currentTime = 0;
+    incoming.volume = 0;
+    this.crossfadeIncomingWeight = duration <= 0.05 ? 1.0 : 0.0;
+    this.crossfadeOutgoingWeight = outgoing && duration > 0.05 ? 1.0 : 0.0;
+
+    if (!this.musicMuted) {
+      incoming.play().catch(() => {
+        // Browser autoplay policy will resume on next user gesture
+      });
+    }
+
+    if (duration <= 0.05 || !outgoing) {
+      if (outgoing) {
+        outgoing.volume = 0;
+        outgoing.pause();
+      }
+      this.outgoingMusicTrack = null;
+      this.crossfadeIncomingWeight = 1.0;
+      this.crossfadeOutgoingWeight = 0.0;
+      this.applyMusicVolumes();
+      return;
+    }
+
+    const startTime = performance.now();
+    const durationMs = duration * 1000;
+    const step = (now: number): void => {
+      const t = THREE.MathUtils.clamp((now - startTime) / durationMs, 0, 1);
+      // Equal-power-like smoothstep crossfade
+      const smooth = t * t * (3 - 2 * t);
+      this.crossfadeIncomingWeight = smooth;
+      this.crossfadeOutgoingWeight = 1 - smooth;
+      this.applyMusicVolumes();
+
+      if (t < 1) {
+        this.crossfadeRafId = requestAnimationFrame(step);
+      } else {
+        this.crossfadeRafId = null;
+        if (this.outgoingMusicTrack) {
+          this.outgoingMusicTrack.volume = 0;
+          this.outgoingMusicTrack.pause();
+          this.outgoingMusicTrack = null;
+        }
+        this.crossfadeIncomingWeight = 1.0;
+        this.crossfadeOutgoingWeight = 0.0;
+        this.applyMusicVolumes();
+      }
+    };
+    this.crossfadeRafId = requestAnimationFrame(step);
+  }
+
+  public setMusicMode(mode: 'menu' | 'gameplay' | 'gameplay_l2' | 'none'): void {
     const changed = this.currentMusicMode !== mode;
     this.currentMusicMode = mode;
-    if (mode === 'menu') {
+
+    if (mode === 'menu' || mode === 'none') {
       this.musicDuckFactor = 1.0;
+      this.setCloudMuffle(false);
     }
-    if (changed && mode === 'gameplay') {
-      this.gameplayMusic.currentTime = 0;
+
+    if (mode === 'none') {
+      this.stopAllMusic();
+      return;
     }
-    this.applyMusicPlayback();
+
+    const trackUrl =
+      mode === 'menu'
+        ? '/audio/music/hangar_telemetry.mp3'
+        : mode === 'gameplay_l2'
+          ? '/audio/music/mission02_tension.ogg'
+          : '/audio/music/aerial_lockdown.mp3';
+
+    const resolved = resolveAssetUrl(trackUrl);
+    if (changed || this.activeMusicUrl !== resolved) {
+      this.crossfadeMusic(trackUrl, mode === 'menu' ? 0.6 : 0.0);
+    } else {
+      this.applyMusicPlayback();
+    }
+  }
+
+  private stopAllMusic(): void {
+    if (this.crossfadeRafId !== null) {
+      cancelAnimationFrame(this.crossfadeRafId);
+      this.crossfadeRafId = null;
+    }
+    for (const track of this.musicTracks.values()) {
+      track.volume = 0;
+      if (!track.paused) track.pause();
+    }
+    this.activeMusicTrack = null;
+    this.outgoingMusicTrack = null;
+    this.activeMusicUrl = '';
   }
 
   private applyMusicPlayback(): void {
-    const targetTrack =
-      this.currentMusicMode === 'menu'
-        ? this.menuMusic
-        : this.currentMusicMode === 'gameplay'
-          ? this.gameplayMusic
-          : null;
-    const otherTrack = targetTrack === this.menuMusic ? this.gameplayMusic : this.menuMusic;
-
-    if (!otherTrack.paused) {
-      otherTrack.pause();
+    const targetTrack = this.activeMusicTrack;
+    for (const track of this.musicTracks.values()) {
+      if (track !== targetTrack && track !== this.outgoingMusicTrack && !track.paused) {
+        track.volume = 0;
+        track.pause();
+      }
     }
 
     if (!targetTrack || this.musicMuted) {
       if (targetTrack && !targetTrack.paused) targetTrack.pause();
+      if (this.outgoingMusicTrack && !this.outgoingMusicTrack.paused) this.outgoingMusicTrack.pause();
       return;
     }
 
@@ -218,15 +380,39 @@ export class AudioManager {
 
   private applyMusicVolumes(): void {
     const effective = this.musicMuted ? 0 : this.musicVolume * this.musicDuckFactor;
-    this.menuMusic.volume = this.currentMusicMode === 'menu' ? effective : 0;
-    this.gameplayMusic.volume =
-      this.currentMusicMode === 'gameplay' ? effective * this.getSortieFadeFactor() : 0;
+    const modeEff =
+      this.currentMusicMode === 'menu' ? effective : effective * this.getSortieFadeFactor();
+    if (this.activeMusicTrack) {
+      this.activeMusicTrack.volume = THREE.MathUtils.clamp(
+        modeEff * this.crossfadeIncomingWeight,
+        0,
+        1
+      );
+    }
+    if (this.outgoingMusicTrack) {
+      this.outgoingMusicTrack.volume = THREE.MathUtils.clamp(
+        modeEff * this.crossfadeOutgoingWeight,
+        0,
+        1
+      );
+    }
   }
 
   public init(): void {
     this.ctx = this.listener.context as AudioContext;
     if (this.ctx.state === 'suspended') {
       void this.ctx.resume();
+    }
+
+    if (!this.musicFilter) {
+      this.musicFilter = this.ctx.createBiquadFilter();
+      this.musicFilter.type = 'lowpass';
+      this.musicFilter.frequency.value = this.cloudMuffleActive ? 800 : 20000;
+      this.musicFilter.Q.value = 0.7;
+      this.musicFilter.connect(this.ctx.destination);
+      for (const track of this.musicTracks.values()) {
+        this.connectMusicElementToFilter(track);
+      }
     }
 
     if (!this.masterGain) {
@@ -333,6 +519,15 @@ export class AudioManager {
       'awacs_m01_phase3_bomber',
       'awacs_m01_victory',
     ];
+    const awacsL2Entries: Array<{ key: AwacsVoiceKey; url: string }> = [
+      { key: 'l2_radio_01', url: '/audio/levels/level02/radio_01.ogg' },
+      { key: 'l2_radio_02', url: '/audio/levels/level02/radio_02.ogg' },
+      { key: 'l2_radio_03', url: '/audio/levels/level02/radio_03.ogg' },
+      { key: 'l2_radio_04', url: '/audio/levels/level02/radio_04.ogg' },
+      { key: 'l2_radio_05', url: '/audio/levels/level02/radio_05.ogg' },
+      { key: 'l2_radio_06', url: '/audio/levels/level02/radio_06.ogg' },
+      { key: 'l2_radio_07', url: '/audio/levels/level02/radio_07.ogg' },
+    ];
 
     const [engineBuf, cannonBuf, launchBuf, explosionBuf, stallBuf, lockToneBuf, ...restVoices] = await Promise.all([
       loadOne('/audio/engine_loop.ogg'),
@@ -343,6 +538,7 @@ export class AudioManager {
       loadOne('/audio/lock_tone.ogg'),
       ...voiceKeys.map((k) => loadOne(`/audio/${k}.ogg`)),
       ...awacsKeys.map((k) => loadOne(`/audio/awacs/${k}.ogg`)),
+      ...awacsL2Entries.map((e) => loadOne(e.url)),
     ]);
 
     this.engineBuffer = engineBuf;
@@ -359,6 +555,10 @@ export class AudioManager {
     awacsKeys.forEach((key, idx) => {
       const buf = restVoices[voiceKeys.length + idx];
       if (buf) this.awacsBuffers.set(key, buf);
+    });
+    awacsL2Entries.forEach((entry, idx) => {
+      const buf = restVoices[voiceKeys.length + awacsKeys.length + idx];
+      if (buf) this.awacsBuffers.set(entry.key, buf);
     });
 
     this.buffersLoading = false;

@@ -7,6 +7,7 @@ export interface MenuCallbacks {
   onResume: () => void;
   onRestart: () => void;
   onAbortToHangar: () => void;
+  onNextMission?: () => void;
   onSelectAircraft: (aircraft: AircraftModelKey) => void;
   onSelectLoadout: (loadout: MissileLoadoutKey) => void;
   onSelectMission?: (missionId: MissionId) => void;
@@ -48,6 +49,8 @@ export class MenuController {
   private readonly mission02Btn: HTMLButtonElement;
   private readonly missionDevBtn: HTMLButtonElement;
   private readonly badgeMission01El: HTMLElement;
+  private readonly badgeMission02El: HTMLElement;
+  private readonly nextDebriefBtn: HTMLButtonElement;
   private readonly summaryMissionEl: HTMLElement;
   private readonly planeA26Btn: HTMLButtonElement;
   private readonly planeSovietBtn: HTMLButtonElement;
@@ -131,6 +134,8 @@ export class MenuController {
     this.mission02Btn = this.mustGet('btn-mission-02') as HTMLButtonElement;
     this.missionDevBtn = this.mustGet('btn-mission-dev') as HTMLButtonElement;
     this.badgeMission01El = this.mustGet('badge-mission-01');
+    this.badgeMission02El = this.mustGet('badge-mission-02');
+    this.nextDebriefBtn = this.mustGet('btn-next-debrief') as HTMLButtonElement;
     this.summaryMissionEl = this.mustGet('summary-mission');
     this.planeA26Btn = this.mustGet('btn-plane-a26') as HTMLButtonElement;
     this.planeSovietBtn = this.mustGet('btn-plane-soviet') as HTMLButtonElement;
@@ -245,7 +250,14 @@ export class MenuController {
       this.setSubmenu('aircraft');
     });
     this.mission02Btn.addEventListener('click', () => {
-      callbacks.onMenuLocked?.();
+      if (this.mission02Btn.disabled) {
+        callbacks.onMenuLocked?.();
+        return;
+      }
+      callbacks.onMenuConfirm?.();
+      this.setSelectedMission('mission_02');
+      callbacks.onSelectMission?.('mission_02');
+      this.setSubmenu('aircraft');
     });
     this.missionDevBtn.addEventListener('click', () => {
       if (this.missionDevBtn.disabled) {
@@ -270,6 +282,10 @@ export class MenuController {
       callbacks.onMenuBack?.();
       this.setSubmenu('root');
       callbacks.onAbortToHangar();
+    });
+    this.nextDebriefBtn.addEventListener('click', () => {
+      callbacks.onMenuLaunch?.();
+      callbacks.onNextMission?.();
     });
     this.mustGet('btn-restart-debrief').addEventListener('click', () => {
       callbacks.onMenuLaunch?.();
@@ -591,7 +607,8 @@ export class MenuController {
     this.secretUnlocked = true;
     this.syncWeaponAvailability();
 
-    // Also reveal and unlock the Dev Test sandbox level
+    // Also reveal and unlock Mission 02 & the Dev Test sandbox level
+    this.setMission02Unlocked(true, false);
     this.missionDevBtn.classList.remove('hidden');
     this.missionDevBtn.classList.remove('locked');
     this.missionDevBtn.disabled = false;
@@ -617,8 +634,15 @@ export class MenuController {
   public setSelectedMission(missionId: MissionId): void {
     this.selectedMission = missionId;
     this.summaryMissionEl.textContent =
-      missionId === 'mission_01' ? 'M01 FIRST LIGHT' : 'DEV TEST';
+      missionId === 'mission_01'
+        ? 'M01 FIRST LIGHT'
+        : missionId === 'mission_02'
+          ? 'M02 IRON TIDE'
+          : 'DEV TEST';
     this.badgeMission01El.textContent = missionId === 'mission_01' ? 'SELECTED' : 'AVAILABLE';
+    if (!this.mission02Btn.disabled) {
+      this.badgeMission02El.textContent = missionId === 'mission_02' ? 'SELECTED' : 'AVAILABLE';
+    }
     const devBadge = this.missionDevBtn.querySelector('.badge-unlocked');
     if (devBadge) {
       devBadge.textContent = missionId === 'dev_sandbox' ? 'SELECTED' : 'DEV MODE';
@@ -626,13 +650,30 @@ export class MenuController {
     this.planeDescEl.textContent =
       missionId === 'mission_01'
         ? 'M01 — Operation First Light: 3 seamless phases (Ground Strike -> Air Intercept -> TU-95 ALPHA-1). Fuel tanks trigger chain explosions!'
-        : 'DEV TEST — Open development combat sandbox with 4 enemy fighters and 6 ground targets active simultaneously.';
+        : missionId === 'mission_02'
+          ? 'M02 — Operation Iron Tide: Oceanic assault against moving naval convoy, cloud-layer dogfight (900-1400m), and flagship carrier CVN-01 LEVIATHAN.'
+          : 'DEV TEST — Open development combat sandbox with 4 enemy fighters and 6 ground targets active simultaneously.';
   }
 
-  public refreshMissionBadges(mission01Cleared: boolean): void {
+  private setMission02Unlocked(unlocked: boolean, mission02Cleared: boolean): void {
+    const canPlayM02 = unlocked || this.secretUnlocked;
+    this.mission02Btn.disabled = !canPlayM02;
+    this.mission02Btn.classList.toggle('locked', !canPlayM02);
+    this.badgeMission02El.className = canPlayM02 ? 'badge-unlocked' : 'badge-locked';
+    if (!canPlayM02) {
+      this.badgeMission02El.textContent = 'CLEAR M01';
+    } else if (this.selectedMission === 'mission_02') {
+      this.badgeMission02El.textContent = 'SELECTED';
+    } else {
+      this.badgeMission02El.textContent = mission02Cleared ? 'CLEARED' : 'AVAILABLE';
+    }
+  }
+
+  public refreshMissionBadges(mission01Cleared: boolean, mission02Cleared = false): void {
     if (mission01Cleared && this.selectedMission !== 'mission_01') {
       this.badgeMission01El.textContent = 'CLEARED';
     }
+    this.setMission02Unlocked(mission01Cleared, mission02Cleared);
   }
 
   private syncWeaponAvailability(): void {
@@ -819,8 +860,13 @@ export class MenuController {
       this.debriefTitle.textContent = isWin ? 'TACTICAL VICTORY' : 'MISSION FAILED';
       this.debriefTitle.style.color = isWin ? '#D8F5FF' : '#FF5478';
       this.debriefSummary.textContent = isWin
-        ? 'All hostile aircraft and priority ground targets have been neutralized. Airspace secured.'
+        ? stats?.missionId === 'mission_02'
+          ? 'Enemy naval fleet and flagship carrier CVN-01 LEVIATHAN eliminated. Maritime sector secured.'
+          : 'All hostile aircraft and priority ground targets have been neutralized. Airspace secured.'
         : 'Your aircraft was shot down or collided with terrain/structures. Reassess your approach and try again.';
+
+      const showNextMission = isWin && stats?.missionId === 'mission_01';
+      this.nextDebriefBtn.classList.toggle('hidden', !showNextMission);
 
       if (stats) {
         const mins = Math.floor(stats.elapsedSeconds / 60);

@@ -48,10 +48,32 @@ export class WeaponSystem {
   private readonly forwardVec = new THREE.Vector3();
   private readonly toTargetVec = new THREE.Vector3();
 
-  private readonly lockMaxRange = 2500;
+  private readonly baseLockMaxRange = 3000;
+  private lockMaxRange = 3000;
   private readonly lockCosThreshold = Math.cos(THREE.MathUtils.degToRad(20));
-  private readonly seekerAcquireRange = 2850;
+  private seekerAcquireRange = 3250;
   private readonly seekerAcquireCos = Math.cos(THREE.MathUtils.degToRad(32));
+
+  public setLockRangeOverride(maxRange: number | null): void {
+    this.lockMaxRange = maxRange ?? this.baseLockMaxRange;
+    this.seekerAcquireRange = maxRange !== null ? maxRange + 200 : this.baseLockMaxRange + 250;
+  }
+
+  /**
+   * Sea-skimming radar evasion: breaks lock on any incoming enemy missiles
+   * whenever the player flies below the radar horizon (e.g. y < 60m over the sea).
+   */
+  public breakEnemyLocksBySeaSkimming(player: PlayerJet, minAlt: number): boolean {
+    if (!player.isAlive || player.position.y >= minAlt) return false;
+    let brokeAny = false;
+    for (const m of this.activeMissiles) {
+      if (m.isAlive && m.ownerFaction === 'enemy' && m.target === player) {
+        m.target = null;
+        brokeAny = true;
+      }
+    }
+    return brokeAny;
+  }
 
   /**
    * Returns true when a target is within the missile seeker's wider acquisition cone
@@ -95,6 +117,7 @@ export class WeaponSystem {
     this.tubeCooldowns[0] = 0;
     this.tubeCooldowns[1] = 0;
     this.gunCooldown = 0;
+    this.setLockRangeOverride(null);
   }
 
   public setLoadout(loadout: MissileLoadoutKey): void {

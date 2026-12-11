@@ -2,9 +2,16 @@ import { Entity } from '../entities/Entity';
 import { GroundTarget } from '../entities/GroundTarget';
 import { EnemyJet } from '../entities/EnemyJet';
 
-export type MissionId = 'mission_01' | 'dev_sandbox';
+export type MissionId = 'mission_01' | 'mission_02' | 'dev_sandbox';
 export type MissionState = 'briefing' | 'playing' | 'paused' | 'victory' | 'defeat';
-export type MissionPhase = 'GROUND_STRIKE' | 'AIR_INTERCEPT' | 'FINAL_TARGET' | 'SANDBOX';
+export type MissionPhase =
+  | 'GROUND_STRIKE'
+  | 'AIR_INTERCEPT'
+  | 'FINAL_TARGET'
+  | 'NAVAL_ASSAULT'
+  | 'CLOUD_DOGFIGHT'
+  | 'CARRIER_STRIKE'
+  | 'SANDBOX';
 
 export interface MissionStats {
   missionId: MissionId;
@@ -47,7 +54,10 @@ export class MissionManager {
       if (cleared) {
         const list = JSON.parse(cleared) as string[];
         for (const id of list) {
-          if (id === 'mission_01' || id === 'dev_sandbox') {
+          if (id === 'mission_01') {
+            this.unlockedMissions.add('mission_01');
+            this.unlockedMissions.add('mission_02');
+          } else if (id === 'mission_02' || id === 'dev_sandbox') {
             this.unlockedMissions.add(id);
           }
         }
@@ -66,6 +76,9 @@ export class MissionManager {
   }
 
   public markMissionCleared(id: MissionId): void {
+    if (id === 'mission_01') {
+      this.unlockedMissions.add('mission_02');
+    }
     try {
       const existing = new Set<string>(JSON.parse(localStorage.getItem('op_horizon_cleared_missions') || '[]'));
       existing.add(id);
@@ -87,7 +100,12 @@ export class MissionManager {
   public reset(startPlaying = false, missionId: MissionId = this.missionId): void {
     this.missionId = missionId;
     this.state = startPlaying ? 'playing' : 'briefing';
-    this.phase = missionId === 'mission_01' ? 'GROUND_STRIKE' : 'SANDBOX';
+    this.phase =
+      missionId === 'mission_01'
+        ? 'GROUND_STRIKE'
+        : missionId === 'mission_02'
+          ? 'NAVAL_ASSAULT'
+          : 'SANDBOX';
     this.score = 0;
     this.airKills = 0;
     this.groundKills = 0;
@@ -173,6 +191,47 @@ export class MissionManager {
         if (remainingAir === 0 && remainingGround === 0) {
           this.state = 'victory';
           victoryTriggered = true;
+        }
+      } else if (this.missionId === 'mission_02') {
+        // 3-Act Campaign State Machine for Mission 02 ("Operation Iron Tide")
+        if (this.phase === 'NAVAL_ASSAULT') {
+          let remainingShips = 0;
+          for (const e of enemies) {
+            if (
+              e.isAlive &&
+              e instanceof GroundTarget &&
+              (e.targetType === 'CARGO_SHIP' || e.targetType === 'FRIGATE')
+            ) {
+              remainingShips++;
+            }
+          }
+          if (remainingShips === 0) {
+            this.phase = 'CLOUD_DOGFIGHT';
+            phaseChangedTo = 'CLOUD_DOGFIGHT';
+          }
+        } else if (this.phase === 'CLOUD_DOGFIGHT') {
+          if (remainingAir === 0) {
+            this.phase = 'CARRIER_STRIKE';
+            phaseChangedTo = 'CARRIER_STRIKE';
+          }
+        } else if (this.phase === 'CARRIER_STRIKE') {
+          let remainingCarrierModules = 0;
+          for (const e of enemies) {
+            if (
+              e.isAlive &&
+              e instanceof GroundTarget &&
+              (e.targetType === 'CARRIER_BRIDGE' ||
+                e.targetType === 'CARRIER_SAM' ||
+                e.targetType === 'CARRIER_DECK')
+            ) {
+              remainingCarrierModules++;
+            }
+          }
+          if (remainingCarrierModules === 0) {
+            this.state = 'victory';
+            victoryTriggered = true;
+            this.markMissionCleared('mission_02');
+          }
         }
       } else {
         // 3-Phase Campaign State Machine for Mission 01 ("Operation First Light")

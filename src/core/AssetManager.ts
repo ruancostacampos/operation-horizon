@@ -20,7 +20,12 @@ export type ModelKey =
   | 'terrain_map'
   | 'env_boulder'
   | 'env_pine'
-  | 'env_shrub';
+  | 'env_shrub'
+  | 'cargo_ship'
+  | 'aircraft_carrier'
+  | 'lighthouse'
+  | 'phalanx_ciws'
+  | 'frigate_hull';
 
 export type AircraftModelKey = 'douglas_a26' | 'soviet_plane';
 
@@ -57,6 +62,11 @@ const MODEL_PATHS: Record<ModelKey, string> = {
   env_boulder: '/models/environment/boulder/namaqualand_boulder_02_1k.gltf',
   env_pine: '/models/environment/pine/pine_sapling_small_1k.gltf',
   env_shrub: '/models/environment/shrub/searsia_burchellii_1k.gltf',
+  cargo_ship: '/models/naval/cargo_ship.glb',
+  aircraft_carrier: '/models/naval/aircraft_carrier.glb',
+  lighthouse: '/models/naval/lighthouse.glb',
+  phalanx_ciws: '/models/naval/phalanx_ciws.glb',
+  frigate_hull: '/models/naval/frigate_hull.glb',
 };
 
 interface SpecGlossExtension {
@@ -103,6 +113,7 @@ export class AssetManager {
   private readonly loader = new GLTFLoader();
   private readonly texLoader = new THREE.TextureLoader();
   private readonly models = new Map<ModelKey, THREE.Group>();
+  private navalLoadPromise: Promise<void> | null = null;
   private terrainTextures: TerrainTextures = {
     map: null,
     normalMap: null,
@@ -185,6 +196,82 @@ export class AssetManager {
     });
 
     await Promise.all([...loadModels, loadTerrainTex]);
+  }
+
+  /**
+   * Loads Level 02 naval models on demand (or silently in the background) so initial
+   * Hangar boot remains fast while ensuring full 3D fleet assets for Operation Iron Tide.
+   */
+  public preloadNavalModels(): Promise<void> {
+    if (this.navalLoadPromise) return this.navalLoadPromise;
+    const navalKeys: ModelKey[] = [
+      'cargo_ship',
+      'aircraft_carrier',
+      'lighthouse',
+      'phalanx_ciws',
+      'frigate_hull',
+    ];
+
+    this.navalLoadPromise = Promise.all(
+      navalKeys.map(async (key) => {
+        if (this.models.has(key)) return;
+        const url = resolveAssetUrl(MODEL_PATHS[key]);
+        try {
+          const gltf = await this.loader.loadAsync(url);
+          gltf.scene.traverse((child) => {
+            if (child instanceof THREE.Mesh) {
+              child.castShadow = false;
+              child.receiveShadow = false;
+            }
+          });
+          let finalGroup: THREE.Group = gltf.scene;
+          if (key === 'cargo_ship') {
+            finalGroup = this.normalizeNavalVessel(gltf.scene, 135);
+          } else if (key === 'aircraft_carrier') {
+            finalGroup = this.normalizeNavalVessel(gltf.scene, 320);
+          } else if (key === 'frigate_hull') {
+            finalGroup = this.normalizeNavalVessel(gltf.scene, 110);
+          } else if (key === 'lighthouse') {
+            finalGroup = this.normalizeGroundStructure(gltf.scene, 36, true);
+          } else if (key === 'phalanx_ciws') {
+            finalGroup = this.normalizeGroundStructure(gltf.scene, 11, true);
+          }
+          this.models.set(key, finalGroup);
+        } catch (err) {
+          console.warn(`[AssetManager] Failed to load naval model ${url}, using fallback:`, err);
+        }
+      })
+    ).then(() => undefined);
+
+    return this.navalLoadPromise;
+  }
+
+  /**
+   * Normalizes a naval vessel so its longest horizontal axis aligns with +X (heading East),
+   * centered on XZ and resting cleanly at the waterline (y = 0).
+   */
+  private normalizeNavalVessel(rawScene: THREE.Group, targetLength: number): THREE.Group {
+    const wrapper = new THREE.Group();
+    wrapper.add(rawScene);
+    wrapper.updateMatrixWorld(true);
+
+    const box = new THREE.Box3().setFromObject(rawScene);
+    const size = box.getSize(new THREE.Vector3());
+    const maxHoriz = Math.max(size.x, size.z, 0.001);
+    const scale = targetLength / maxHoriz;
+    rawScene.scale.setScalar(scale);
+
+    // Orient bow along +X (Eastward heading) if the raw model's longest axis is Z
+    if (size.z > size.x) {
+      rawScene.rotation.y = Math.PI / 2;
+    }
+
+    wrapper.updateMatrixWorld(true);
+    const scaledBox = new THREE.Box3().setFromObject(rawScene);
+    const center = scaledBox.getCenter(new THREE.Vector3());
+    rawScene.position.set(-center.x, -scaledBox.min.y - 1.2, -center.z);
+    wrapper.updateMatrixWorld(true);
+    return wrapper;
   }
 
   private async loadTerrainPBRTextures(): Promise<void> {

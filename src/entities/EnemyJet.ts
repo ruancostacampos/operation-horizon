@@ -20,6 +20,12 @@ export class EnemyJet extends Entity {
   private straightCruiseTimer = 0;
   private turnCycleTimer = 3.5;
 
+  // Physical death-spiral state (1.5s smoking tumble before final explosion)
+  public deathSpiralActive = false;
+  private deathSpiralTimer = 0;
+  private deathSmokeTimer = 0;
+  private deathRollDir = 1;
+
   private readonly propellers: THREE.Object3D[] = [];
   private readonly targetDir = new THREE.Vector3();
   private readonly desiredQuat = new THREE.Quaternion();
@@ -255,6 +261,58 @@ export class EnemyJet extends Entity {
       this.evadeSign = Math.random() < 0.5 ? -1 : 1;
     }
     return killed;
+  }
+
+  public startDeathSpiral(): void {
+    if (this.deathSpiralActive) return;
+    this.deathSpiralActive = true;
+    this.deathSpiralTimer = 1.5;
+    this.deathSmokeTimer = 0;
+    this.deathRollDir = Math.random() < 0.5 ? -1 : 1;
+    // Keep existing forward velocity as initial tumble momentum
+    if (this.velocity.lengthSq() < 10) {
+      this.getForward(this.forwardVec);
+      this.velocity.copy(this.forwardVec).multiplyScalar(Math.max(70, this.speed));
+    }
+  }
+
+  public updateDeathSpiral(
+    dt: number,
+    onSmoke: (pos: THREE.Vector3) => void,
+    onFinalExplode: (pos: THREE.Vector3) => void
+  ): void {
+    if (!this.deathSpiralActive) return;
+
+    this.deathSpiralTimer -= dt;
+    this.deathSmokeTimer -= dt;
+
+    // Spin propellers slower while tumbling
+    for (const prop of this.propellers) {
+      if (prop.userData?.propAxis === 'x') {
+        prop.rotation.x += dt * 16;
+      } else {
+        prop.rotation.z += dt * 16;
+      }
+    }
+
+    // Violent uncontrolled roll + nose-down dive losing altitude
+    this.mesh.rotateZ(this.deathRollDir * 4.2 * dt);
+    this.mesh.rotateX(0.75 * dt);
+    this.velocity.y -= 58 * dt;
+    this.velocity.multiplyScalar(Math.max(0.75, 1 - 0.18 * dt));
+    this.mesh.position.addScaledVector(this.velocity, dt);
+
+    // Continuous thick black smoke trail
+    if (this.deathSmokeTimer <= 0) {
+      this.deathSmokeTimer = 0.055;
+      onSmoke(this.mesh.position);
+    }
+
+    if (this.deathSpiralTimer <= 0 || this.mesh.position.y <= 8) {
+      this.deathSpiralActive = false;
+      this.mesh.visible = false;
+      onFinalExplode(this.mesh.position);
+    }
   }
 
   public update(_dt: number): void {

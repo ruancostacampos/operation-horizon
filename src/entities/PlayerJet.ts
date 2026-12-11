@@ -32,6 +32,7 @@ export class PlayerJet extends Entity {
   public throttle = 0.55;
   public readonly minSpeed = 30;
   public readonly maxSpeed = 240;
+  public maxArenaRadius = 5200;
   public readonly stallEnterSpeed = 66;
   public readonly stallRecoverSpeed = 78;
   public isStalling = false;
@@ -286,7 +287,7 @@ export class PlayerJet extends Entity {
     if (this.mesh.position.y > 2600) {
       this.mesh.position.y = 2600;
     }
-    const maxRadius = 4100;
+    const maxRadius = this.maxArenaRadius;
     const distSq = this.mesh.position.x * this.mesh.position.x + this.mesh.position.z * this.mesh.position.z;
     if (distSq > maxRadius * maxRadius) {
       const dist = Math.sqrt(distSq);

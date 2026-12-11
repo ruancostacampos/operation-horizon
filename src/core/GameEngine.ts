@@ -9,9 +9,15 @@ import { AssetManager, type AircraftModelKey } from './AssetManager';
 import { InputManager } from './InputManager';
 import { AudioManager } from './AudioManager';
 import { PlayerJet } from '../entities/PlayerJet';
+import { EnemyJet } from '../entities/EnemyJet';
 import { GroundTarget } from '../entities/GroundTarget';
 import type { Entity } from '../entities/Entity';
 import { Level01, type LevelData } from '../levels/Level01';
+import {
+  Level02,
+  LEVEL02_MUSIC_CLIMAX,
+  type CarrierStrikeHandle,
+} from '../levels/Level02';
 import { WeaponSystem } from '../systems/WeaponSystem';
 import { CollisionSystem } from '../systems/CollisionSystem';
 import { ParticleSystem } from '../systems/ParticleSystem';
@@ -89,6 +95,11 @@ export class GameEngine {
   private selectedMissionId: MissionId = 'mission_01';
 
   private readonly cinematicOverlay: HTMLElement | null;
+  private readonly sortieLoadingOverlay: HTMLElement | null;
+  private readonly sortieLoadingTitle: HTMLElement | null;
+  private readonly sortieLoadingBar: HTMLElement | null;
+  private readonly sortieLoadingStatus: HTMLElement | null;
+  private isDeployingSortie = false;
   private victorySlowMoTimer = 0;
   private victoryTimer = 0;
   private victoryDebriefShown = false;
@@ -96,6 +107,14 @@ export class GameEngine {
   private readonly victoryStartCamOffset = new THREE.Vector3();
   private watchSixCooldown = 0;
   private fuelRadioCooldown = 0;
+  // Level 02 ("Operation Iron Tide") mission event flags & carrier handle
+  private l2CloudRadioPlayed = false;
+  private l2FrigateRadioPlayed = false;
+  private l2CargoClearedPlayed = false;
+  private l2SeaSkimBannerCooldown = 0;
+  private l2CarrierHandle: CarrierStrikeHandle | null = null;
+  private l2EscortSpawnTimer = 18;
+  private l2EscortCounter = 0;
 
   private lastTime = 0;
   private rafId = 0;
@@ -105,7 +124,7 @@ export class GameEngine {
     this.canvas = canvas;
     this.scene = new THREE.Scene();
 
-    this.camera = new THREE.PerspectiveCamera(68, window.innerWidth / window.innerHeight, 0.8, 12000);
+    this.camera = new THREE.PerspectiveCamera(68, window.innerWidth / window.innerHeight, 0.8, 26000);
     this.camera.add(this.audio.listener);
     this.scene.add(this.camera);
 
@@ -133,6 +152,7 @@ export class GameEngine {
     this.composer.addPass(this.gradingPass);
 
     this.particles = new ParticleSystem(this.scene);
+    this.particles.setCameraPositionRef(this.camera.position);
     this.weapons = new WeaponSystem(this.scene, this.audio, this.particles, this.assets);
 
     this.menu = new MenuController({
@@ -140,6 +160,11 @@ export class GameEngine {
       onResume: () => this.resumeSortie(),
       onRestart: () => this.restartMission(),
       onAbortToHangar: () => this.returnToHangar(),
+      onNextMission: () => {
+        this.selectedMissionId = 'mission_02';
+        this.menu.setSelectedMission('mission_02');
+        void this.startSortie();
+      },
       onSelectAircraft: (aircraft) => this.selectPlayerAircraft(aircraft),
       onSelectLoadout: (loadout) => {
         this.weapons.setLoadout(loadout);
@@ -151,6 +176,7 @@ export class GameEngine {
       onSecretUnlock: () => {
         this.audio.init();
         this.audio.playMenuConfirm();
+        this.mission.unlockMission('mission_02');
         this.mission.unlockMission('dev_sandbox');
       },
       onMusicVolumeChange: (vol) => this.audio.setMusicVolume(vol),
@@ -184,6 +210,10 @@ export class GameEngine {
     });
 
     this.cinematicOverlay = document.getElementById('cinematic-overlay');
+    this.sortieLoadingOverlay = document.getElementById('sortie-loading-overlay');
+    this.sortieLoadingTitle = document.getElementById('sortie-loading-title');
+    this.sortieLoadingBar = document.getElementById('sortie-loading-bar');
+    this.sortieLoadingStatus = document.getElementById('sortie-loading-status');
 
     window.addEventListener('resize', this.onResize);
   }
@@ -206,8 +236,14 @@ export class GameEngine {
     this.enterHangarMode();
     this.hud.setVisible(false);
     this.menu.setLoadingState(false);
+    this.menu.refreshMissionBadges(
+      this.mission.isMissionCleared('mission_01'),
+      this.mission.isMissionCleared('mission_02')
+    );
     this.menu.syncState(this.mission.state);
     this.audio.setMusicMode('menu');
+    // Silently pre-fetch Level 02 naval models in the background while player is in Hangar
+    void this.assets.preloadNavalModels();
 
     this.initialized = true;
     this.lastTime = performance.now();
@@ -481,8 +517,17 @@ export class GameEngine {
     this.hangarGroup.visible = false;
     if (this.level) this.level.levelGroup.visible = true;
     this.scene.background = null;
-    this.scene.fog = new THREE.FogExp2(0x7c9cb8, 0.000082);
-    this.renderer.toneMappingExposure = 0.78;
+    if (this.selectedMissionId === 'mission_02') {
+      this.scene.fog = new THREE.FogExp2(0x8a959c, 0.00011);
+      this.renderer.toneMappingExposure = 0.84;
+      this.particles.setOceanEnvironment(true);
+      this.player.maxArenaRadius = 9000;
+    } else {
+      this.scene.fog = new THREE.FogExp2(0x7c9cb8, 0.000082);
+      this.renderer.toneMappingExposure = 0.78;
+      this.particles.setOceanEnvironment(false);
+      this.player.maxArenaRadius = 5200;
+    }
     this.setColorGradingMode('flight');
     this.player.reset(
       this.level.playerStart,
@@ -561,13 +606,18 @@ export class GameEngine {
       this.audio.clearAllEnemyAudio();
       this.scene.remove(this.level.levelGroup);
     }
-    this.level = Level01.build(
-      this.scene,
-      this.assets,
-      this.getEnemyAircraftKey(),
-      this.renderer,
-      this.selectedMissionId
-    );
+    this.l2CarrierHandle = null;
+    if (this.selectedMissionId === 'mission_02') {
+      this.level = Level02.build(this.scene, this.assets, this.renderer);
+    } else {
+      this.level = Level01.build(
+        this.scene,
+        this.assets,
+        this.getEnemyAircraftKey(),
+        this.renderer,
+        this.selectedMissionId
+      );
+    }
     for (const jet of this.level.enemyJets) {
       this.audio.attachEnemyEngineAudio(jet.mesh);
     }
@@ -596,41 +646,145 @@ export class GameEngine {
     }
   }
 
-  private startSortie(): void {
-    this.requestFullscreenSafe();
-    this.audio.init();
-    this.audio.clearAwacsQueue();
-    this.victorySlowMoTimer = 0;
-    this.watchSixCooldown = 8;
-    this.fuelRadioCooldown = 0;
-    this.weapons.reset();
-    this.collision.clearCooldowns();
-    this.particles.clear();
-    this.hud.clearMarkers();
-    this.loadLevel();
-    this.mission.reset(true, this.selectedMissionId);
-    this.enterFlightMode();
-    this.input.setFlightActive(true, this.canvas);
-    this.audio.beginSortieFadeIn(2.4);
-    this.audio.setPaused(false);
-    this.audio.setMusicMode('gameplay');
-    this.hud.setVisible(true);
-    this.menu.syncState(this.mission.state);
-    if (this.selectedMissionId === 'mission_01') {
-      this.hud.showBanner('OPERATION FIRST LIGHT // GROUND STRIKE', 2600);
-      this.audio.queueAwacsRadio(
-        'awacs_m01_intro',
-        (dur) =>
-          this.hud.showRadio(
-            'AWACS SKYWATCH',
-            'All aircraft, this is AWACS Skywatch. Ground targets confirmed in the valley ahead. Weapons free. Engage priority targets.',
-            dur
-          ),
-        true
-      );
-    } else {
-      this.hud.showBanner('DEV TEST // ENGAGE ALL TARGETS', 2200);
+  private resetLevel02RuntimeState(): void {
+    this.l2CloudRadioPlayed = false;
+    this.l2FrigateRadioPlayed = false;
+    this.l2CargoClearedPlayed = false;
+    this.l2SeaSkimBannerCooldown = 0;
+    this.l2CarrierHandle = null;
+    this.l2EscortSpawnTimer = 18;
+    this.l2EscortCounter = 0;
+  }
+
+  private waitFrames(count = 2): Promise<void> {
+    return new Promise((resolve) => {
+      let left = count;
+      const tick = (): void => {
+        if (--left <= 0) resolve();
+        else requestAnimationFrame(tick);
+      };
+      requestAnimationFrame(tick);
+    });
+  }
+
+  private showSortieLoading(title: string, status: string, pct: number): void {
+    if (this.sortieLoadingTitle) this.sortieLoadingTitle.textContent = title;
+    if (this.sortieLoadingStatus) this.sortieLoadingStatus.textContent = status;
+    if (this.sortieLoadingBar) this.sortieLoadingBar.style.width = `${pct}%`;
+    this.sortieLoadingOverlay?.classList.remove('hidden');
+  }
+
+  private hideSortieLoading(): void {
+    this.sortieLoadingOverlay?.classList.add('hidden');
+  }
+
+  private async deploySortie(isRestart: boolean): Promise<void> {
+    if (this.isDeployingSortie) return;
+    this.isDeployingSortie = true;
+
+    const missionTitle =
+      this.selectedMissionId === 'mission_02'
+        ? 'OPERATION IRON TIDE'
+        : this.selectedMissionId === 'mission_01'
+          ? 'OPERATION FIRST LIGHT'
+          : 'DEV TEST // VALLEY SKIRMISH';
+
+    try {
+      this.requestFullscreenSafe();
+      this.audio.init();
+      this.audio.clearAwacsQueue();
+      this.audio.setPaused(true);
+      this.hud.setVisible(false);
+      this.cinematicOverlay?.classList.add('hidden');
+
+      // 1. Show loading screen immediately and let the browser paint it
+      this.showSortieLoading(missionTitle, 'LOADING MISSION ASSETS...', 20);
+      await this.waitFrames(2);
+
+      if (this.selectedMissionId === 'mission_02') {
+        this.showSortieLoading(missionTitle, 'DEPLOYING NAVAL FLEET MODELS...', 42);
+        await this.assets.preloadNavalModels();
+      }
+
+      // 2. Build level & reset runtime state while still behind loading overlay
+      this.showSortieLoading(missionTitle, 'BUILDING COMBAT SECTOR...', 68);
+      await this.waitFrames(1);
+
+      this.victorySlowMoTimer = 0;
+      this.watchSixCooldown = 8;
+      this.fuelRadioCooldown = 0;
+      this.victoryTimer = 0;
+      this.victoryDebriefShown = false;
+      this.victoryStats = null;
+      this.resetLevel02RuntimeState();
+      this.weapons.reset();
+      this.collision.clearCooldowns();
+      this.particles.clear();
+      this.hud.clearMarkers();
+      this.loadLevel();
+      this.enterFlightMode();
+
+      // 3. Pre-compile WebGL shaders & upload GPU textures BEFORE flight & radio begin
+      this.showSortieLoading(missionTitle, 'COMPILING SHADERS & AVIONICS...', 90);
+      await this.waitFrames(1);
+      this.renderer.compile(this.scene, this.camera);
+      this.composer.render();
+      await this.waitFrames(2);
+
+      // 4. Everything is hot & smooth — reveal flight, start audio fade-in and AWACS radio!
+      this.showSortieLoading(missionTitle, 'ALL SYSTEMS GREEN // LAUNCHING', 100);
+      this.mission.reset(true, this.selectedMissionId);
+      this.input.setFlightActive(true, this.canvas);
+      this.hud.setVisible(true);
+      this.menu.syncState(this.mission.state);
+      this.lastTime = performance.now();
+      this.hideSortieLoading();
+
+      this.audio.beginSortieFadeIn(isRestart ? 2.0 : 2.4);
+      this.audio.setPaused(false);
+      this.audio.setMusicMode(this.selectedMissionId === 'mission_02' ? 'gameplay_l2' : 'gameplay');
+
+      if (this.selectedMissionId === 'mission_01') {
+        this.hud.showBanner(
+          isRestart ? 'SORTIE RESTARTED // ENGAGE' : 'OPERATION FIRST LIGHT // GROUND STRIKE',
+          2600
+        );
+        this.audio.queueAwacsRadio(
+          'awacs_m01_intro',
+          (dur) =>
+            this.hud.showRadio(
+              'AWACS SKYWATCH',
+              'All aircraft, this is AWACS Skywatch. Ground targets confirmed in the valley ahead. Weapons free. Engage priority targets.',
+              dur
+            ),
+          true
+        );
+      } else if (this.selectedMissionId === 'mission_02') {
+        this.hud.showBanner(
+          isRestart ? 'SORTIE RESTARTED // NAVAL ASSAULT' : 'OPERATION IRON TIDE // NAVAL ASSAULT',
+          2800
+        );
+        this.audio.queueAwacsRadio(
+          'l2_radio_01',
+          (dur) =>
+            this.hud.showRadio(
+              'AWACS SKYWATCH',
+              'AWACS Skywatch to all units. Enemy supply fleet spotted heading east. Sink all cargo vessels and escort frigates.',
+              dur
+            ),
+          true
+        );
+      } else {
+        this.hud.showBanner('DEV TEST // ENGAGE ALL TARGETS', 2200);
+      }
+    } finally {
+      this.hideSortieLoading();
+      this.isDeployingSortie = false;
     }
+  }
+
+  private async startSortie(): Promise<void> {
+    await this.deploySortie(false);
   }
 
   private resumeSortie(): void {
@@ -662,43 +816,8 @@ export class GameEngine {
     this.menu.syncState('briefing');
   }
 
-  private restartMission(): void {
-    this.requestFullscreenSafe();
-    this.audio.init();
-    this.weapons.reset();
-    this.collision.clearCooldowns();
-    this.particles.clear();
-    this.hud.clearMarkers();
-    this.cinematicOverlay?.classList.add('hidden');
-    this.audio.clearAwacsQueue();
-    this.victorySlowMoTimer = 0;
-    this.watchSixCooldown = 8;
-    this.fuelRadioCooldown = 0;
-    this.victoryTimer = 0;
-    this.victoryDebriefShown = false;
-    this.victoryStats = null;
-    this.loadLevel();
-    this.enterFlightMode();
-    this.input.setFlightActive(true, this.canvas);
-    this.audio.beginSortieFadeIn(2.0);
-    this.audio.setPaused(false);
-    this.audio.setMusicMode('gameplay');
-    this.mission.reset(true, this.selectedMissionId);
-    this.hud.setVisible(true);
-    this.menu.syncState(this.mission.state);
-    this.hud.showBanner('SORTIE RESTARTED // ENGAGE', 2000);
-    if (this.selectedMissionId === 'mission_01') {
-      this.audio.queueAwacsRadio(
-        'awacs_m01_intro',
-        (dur) =>
-          this.hud.showRadio(
-            'AWACS SKYWATCH',
-            'All aircraft, this is AWACS Skywatch. Ground targets confirmed in the valley ahead. Weapons free. Engage priority targets.',
-            dur
-          ),
-        true
-      );
-    }
+  private async restartMission(): Promise<void> {
+    await this.deploySortie(true);
   }
 
   private readonly loop = (now: number): void => {
@@ -740,9 +859,30 @@ export class GameEngine {
         const slowDt = dt * 0.35;
         this.player.applyFlightControls(flightInput, slowDt);
         this.player.updateChaseCamera(this.camera, slowDt);
+        this.particles.applyCameraShake(this.camera, dt);
         this.particles.update(slowDt);
         this.weapons.update(slowDt);
+        this.level.updateEnvironment?.(slowDt, this.mission.elapsedSeconds);
+        this.updateCarrierSinking(slowDt);
+        for (const jet of this.level.enemyJets) {
+          if (!jet.isAlive && jet.deathSpiralActive) {
+            jet.updateDeathSpiral(
+              slowDt,
+              (pos) => this.particles.spawnSmokePuff(pos, 0.95, 0.72),
+              (pos) => {
+                this.particles.spawnExplosion(pos, 1.9);
+                this.audio.playExplosion(1.0);
+              }
+            );
+          }
+        }
+        for (const gt of this.level.groundTargets) {
+          if (!gt.isAlive && gt.destroyState !== 'gone') {
+            gt.updateDestruction(slowDt, (pos, s) => this.particles.spawnSmokePuff(pos, s, 0.62));
+          }
+        }
         if (this.victorySlowMoTimer <= 0) {
+          this.audio.playVoice('mission_accomplished', 0.95);
           this.audio.setPaused(true);
           this.hud.setVisible(false);
           this.cinematicOverlay?.classList.remove('hidden');
@@ -761,9 +901,14 @@ export class GameEngine {
   };
 
   private updatePlaying(dt: number, flightInput: ReturnType<InputManager['poll']>): void {
-    // Player flight & chase camera
+    // Animate level environment (ocean waves, lighthouse beacons, etc.)
+    this.level.updateEnvironment?.(dt, this.mission.elapsedSeconds);
+    this.l2SeaSkimBannerCooldown = Math.max(0, this.l2SeaSkimBannerCooldown - dt);
+
+    // Player flight & chase camera + explosion camera shake
     this.player.applyFlightControls(flightInput, dt);
     this.player.updateChaseCamera(this.camera, dt);
+    this.particles.applyCameraShake(this.camera, dt);
 
     this.watchSixCooldown = Math.max(0, this.watchSixCooldown - dt);
     this.fuelRadioCooldown = Math.max(0, this.fuelRadioCooldown - dt);
@@ -795,18 +940,126 @@ export class GameEngine {
             );
           }
         }
+      } else if (jet.deathSpiralActive) {
+        jet.updateDeathSpiral(
+          dt,
+          (pos) => this.particles.spawnSmokePuff(pos, 0.95, 0.72),
+          (pos) => {
+            this.particles.spawnExplosion(pos, 1.9);
+            this.audio.playExplosion(1.0);
+          }
+        );
       } else {
         jet.mesh.visible = false;
       }
     }
     for (const gt of this.level.groundTargets) {
       if (gt.isAlive) {
-        gt.update(dt, this.player.position, (samSite) => {
-          this.weapons.spawnSamMissile(samSite, this.player);
-          this.hud.pushKillFeed(`[ALERT] ${samSite.name} LAUNCHED SAM!`);
-        });
-      } else {
-        gt.mesh.visible = false;
+        gt.update(
+          dt,
+          this.player.position,
+          (samSite) => {
+            this.weapons.spawnSamMissile(samSite, this.player);
+            this.hud.pushKillFeed(`[ALERT] ${samSite.name} LAUNCHED SAM!`);
+            if (
+              this.selectedMissionId === 'mission_02' &&
+              !this.l2FrigateRadioPlayed &&
+              (samSite.targetType === 'FRIGATE' || samSite.targetType === 'CARRIER_SAM')
+            ) {
+              this.l2FrigateRadioPlayed = true;
+              this.audio.queueAwacsRadio('l2_radio_02', (dur) =>
+                this.hud.showRadio(
+                  'AWACS SKYWATCH',
+                  'Warning. Frigate air defenses are active. Stay low to the water to evade their radar lock.',
+                  dur
+                )
+              );
+            }
+          },
+          (samSite) => {
+            if (this.selectedMissionId === 'mission_02') {
+              if (!this.l2FrigateRadioPlayed && samSite.targetType === 'FRIGATE') {
+                this.l2FrigateRadioPlayed = true;
+                this.audio.queueAwacsRadio('l2_radio_02', (dur) =>
+                  this.hud.showRadio(
+                    'AWACS SKYWATCH',
+                    'Warning. Frigate air defenses are active. Stay low to the water to evade their radar lock.',
+                    dur
+                  )
+                );
+              }
+              if (this.l2SeaSkimBannerCooldown <= 0) {
+                this.l2SeaSkimBannerCooldown = 3.2;
+                this.hud.showBanner('SEA SKIMMING - RADAR EVADED', 1800);
+              }
+            }
+          }
+        );
+      } else if (gt.destroyState !== 'gone') {
+        gt.updateDestruction(dt, (pos, s) => this.particles.spawnSmokePuff(pos, s, 0.62));
+      }
+    }
+
+    // Level 02 special mechanics: Sea-Skimming radar lock break (< 60m) + Cloud-Layer lock range reduction (900-1400m)
+    if (this.level.seaSkimAltitude !== undefined) {
+      const brokeSamLock = this.weapons.breakEnemyLocksBySeaSkimming(
+        this.player,
+        this.level.seaSkimAltitude
+      );
+      if (brokeSamLock && this.l2SeaSkimBannerCooldown <= 0) {
+        this.l2SeaSkimBannerCooldown = 3.2;
+        this.hud.showBanner('SEA SKIMMING - RADAR EVADED', 1800);
+      }
+    }
+    if (this.level.cloudLayerBand) {
+      const y = this.player.position.y;
+      const inClouds = y >= this.level.cloudLayerBand.minY && y <= this.level.cloudLayerBand.maxY;
+      this.weapons.setLockRangeOverride(inClouds ? 1400 : null);
+      this.audio.setCloudMuffle(inClouds);
+      if (inClouds && !this.l2CloudRadioPlayed && this.mission.elapsedSeconds > 4) {
+        this.l2CloudRadioPlayed = true;
+        this.hud.showBanner('CLOUD LAYER // LOCK RANGE REDUCED (1400M)', 2400);
+        this.audio.queueAwacsRadio('l2_radio_05', (dur) =>
+          this.hud.showRadio(
+            'AWACS SKYWATCH',
+            'Watch your radar in the cloud layer. Visibility and lock-on range are severely reduced.',
+            dur
+          )
+        );
+      }
+    } else {
+      this.audio.setCloudMuffle(false);
+    }
+
+    // Level 02 Act 3: Move CVN-01 LEVIATHAN hull (keeping it well inside the central combat zone) & launch escorts every 30s
+    if (this.l2CarrierHandle && !this.l2CarrierHandle.sinking) {
+      if (this.l2CarrierHandle.hullGroup.position.x > 3200) {
+        this.l2CarrierHandle.velocity.set(0, 0, 0);
+        this.l2CarrierHandle.bridgeTarget.moveVelocity.set(0, 0, 0);
+        this.l2CarrierHandle.samDeckTarget.moveVelocity.set(0, 0, 0);
+        this.l2CarrierHandle.flightDeckTarget.moveVelocity.set(0, 0, 0);
+      }
+      this.l2CarrierHandle.hullGroup.position.addScaledVector(this.l2CarrierHandle.velocity, dt);
+      if (this.l2CarrierHandle.flightDeckTarget.isAlive) {
+        this.l2EscortSpawnTimer -= dt;
+        if (this.l2EscortSpawnTimer <= 0) {
+          this.l2EscortSpawnTimer = 30.0;
+          const activeEscorts = this.level.enemyJets.filter(
+            (j) => j.isAlive && j.name.startsWith('LEVIATHAN ESCORT')
+          ).length;
+          if (activeEscorts < 2) {
+            this.l2EscortCounter++;
+            const escort = Level02.spawnCarrierEscort(
+              this.level,
+              this.assets,
+              this.getEnemyAircraftKey(),
+              this.l2CarrierHandle.hullGroup.position,
+              this.l2EscortCounter
+            );
+            this.audio.attachEnemyEngineAudio(escort.mesh);
+            this.hud.pushKillFeed(`[ALERT] ${escort.name} LAUNCHED FROM CVN-01!`);
+          }
+        }
       }
     }
 
@@ -843,11 +1096,27 @@ export class GameEngine {
     this.particles.update(dt);
 
     const handleEnemyDestroyed = (enemy: Entity, weaponName: string): void => {
-      enemy.mesh.visible = false;
       this.audio.detachEnemyEngineAudio(enemy.mesh);
       this.mission.registerKill(enemy);
       this.hud.flashDestroyed();
       this.hud.pushKillFeed(`[${weaponName}] ${enemy.name} DESTROYED (+${enemy.scoreValue})`);
+
+      // Physical destruction sequence instead of instant disappearance
+      if (enemy instanceof EnemyJet) {
+        if (weaponName === 'MID-AIR') {
+          enemy.mesh.visible = false;
+        } else {
+          enemy.startDeathSpiral();
+        }
+      } else if (enemy instanceof GroundTarget) {
+        enemy.startDestruction((pos, scale, delaySec) => {
+          this.particles.scheduleExplosion(pos, scale, delaySec, () => {
+            this.audio.playExplosion(0.82);
+          });
+        });
+      } else {
+        enemy.mesh.visible = false;
+      }
 
       if (!this.mission.firstKillAnnounced) {
         this.mission.firstKillAnnounced = true;
@@ -881,6 +1150,28 @@ export class GameEngine {
       const stillAlive = this.level.enemies.some((e) => e.isAlive);
       if (stillAlive && weaponName !== 'CHAIN') {
         this.audio.playVoice('target_destroyed', 0.9);
+      }
+
+      // Level 02: Play radio_03 when all 3 CARGO_SHIP vessels are sunk
+      if (
+        this.selectedMissionId === 'mission_02' &&
+        !this.l2CargoClearedPlayed &&
+        enemy instanceof GroundTarget &&
+        enemy.targetType === 'CARGO_SHIP'
+      ) {
+        const remainingCargo = this.level.groundTargets.filter(
+          (g) => g.isAlive && g.targetType === 'CARGO_SHIP'
+        ).length;
+        if (remainingCargo === 0) {
+          this.l2CargoClearedPlayed = true;
+          this.audio.queueAwacsRadio('l2_radio_03', (dur) =>
+            this.hud.showRadio(
+              'AWACS SKYWATCH',
+              'Cargo fleet neutralized. Good hunting, keep pressure on the escorts.',
+              dur
+            )
+          );
+        }
       }
     };
 
@@ -1054,6 +1345,43 @@ export class GameEngine {
           dur
         )
       );
+    } else if (phaseChangedTo === 'CLOUD_DOGFIGHT') {
+      const vipers = Level02.spawnAct2CloudDogfight(
+        this.level,
+        this.assets,
+        this.getEnemyAircraftKey(),
+        this.player.position
+      );
+      for (const jet of vipers) {
+        this.audio.attachEnemyEngineAudio(jet.mesh);
+      }
+      this.audio.playMenuConfirm();
+      this.hud.showBanner('<< MISSION UPDATED >>', 2800);
+      this.audio.queueAwacsRadio('l2_radio_04', (dur) =>
+        this.hud.showRadio(
+          'AWACS SKYWATCH',
+          'Attention! Mission update. Enemy carrier group detected ahead, and hostile fighters are scrambling through the clouds.',
+          dur
+        )
+      );
+    } else if (phaseChangedTo === 'CARRIER_STRIKE') {
+      this.l2CarrierHandle = Level02.spawnAct3CarrierStrike(
+        this.level,
+        this.assets,
+        this.player.position
+      );
+      this.l2EscortSpawnTimer = 14.0;
+      this.l2EscortCounter = 0;
+      this.audio.playMenuConfirm();
+      this.audio.crossfadeMusic(LEVEL02_MUSIC_CLIMAX, 2.5);
+      this.hud.showBanner('<< MISSION UPDATED >> // CVN-01 LEVIATHAN', 3000);
+      this.audio.queueAwacsRadio('l2_radio_06', (dur) =>
+        this.hud.showRadio(
+          'AWACS SKYWATCH',
+          'The flagship carrier Leviathan is launching reinforcements. Destroy its flight deck and command bridge!',
+          dur
+        )
+      );
     }
 
     this.hud.update({
@@ -1069,7 +1397,10 @@ export class GameEngine {
 
     if (victoryTriggered) {
       this.victoryStats = stats;
-      this.menu.refreshMissionBadges(this.mission.isMissionCleared('mission_01'));
+      this.menu.refreshMissionBadges(
+        this.mission.isMissionCleared('mission_01'),
+        this.mission.isMissionCleared('mission_02')
+      );
       if (this.selectedMissionId === 'mission_01') {
         // Trigger 1.5s dramatic slow-motion (0.35x) on final ALPHA-1 kill + AWACS Skywatch victory radio!
         this.victorySlowMoTimer = 1.5;
@@ -1079,6 +1410,25 @@ export class GameEngine {
             this.hud.showRadio(
               'AWACS SKYWATCH',
               'Direct hit! Heavy bomber destroyed! All objectives complete. Return to base, pilot.',
+              dur
+            ),
+          true
+        );
+      } else if (this.selectedMissionId === 'mission_02') {
+        // Trigger 1.5s slow-motion (0.35x) + sequential deck explosions + sinking carrier + radio_07
+        this.victorySlowMoTimer = 1.5;
+        if (this.l2CarrierHandle) {
+          this.l2CarrierHandle.sinking = true;
+          this.l2CarrierHandle.sinkElapsed = 0;
+          this.l2CarrierHandle.explosionTimer = 0;
+        }
+        this.hud.showBanner('MISSION ACCOMPLISHED', 3200);
+        this.audio.queueAwacsRadio(
+          'l2_radio_07',
+          (dur) =>
+            this.hud.showRadio(
+              'AWACS SKYWATCH',
+              'Enemy carrier is going down! All naval threats eliminated. Return to base.',
               dur
             ),
           true
@@ -1099,10 +1449,37 @@ export class GameEngine {
     }
   }
 
+  private updateCarrierSinking(dt: number): void {
+    const carrier = this.l2CarrierHandle;
+    if (!carrier || !carrier.sinking) return;
+
+    carrier.sinkElapsed += dt;
+    carrier.explosionTimer -= dt;
+
+    // Gradual list (roll + pitch) and sinking into the ocean
+    carrier.hullGroup.rotation.x = Math.min(0.32, carrier.sinkElapsed * 0.045);
+    carrier.hullGroup.rotation.z = Math.min(0.18, carrier.sinkElapsed * 0.028);
+    carrier.hullGroup.position.y -= dt * 3.8;
+
+    // Sequential explosions marching along the carrier flight deck
+    if (carrier.explosionTimer <= 0 && carrier.sinkElapsed < 6.5) {
+      carrier.explosionTimer = 0.32;
+      const offsetX = (Math.random() - 0.5) * 230;
+      const offsetZ = (Math.random() - 0.5) * 42;
+      const boomPos = carrier.hullGroup.position
+        .clone()
+        .add(new THREE.Vector3(offsetX, 18 + Math.random() * 14, offsetZ));
+      this.particles.spawnExplosion(boomPos, 2.2 + Math.random() * 0.9);
+      this.audio.playExplosion(0.95);
+    }
+  }
+
   private updateVictoryCinematic(dt: number): void {
     this.victoryTimer += dt;
     this.particles.update(dt);
     this.weapons.update(dt);
+    this.level.updateEnvironment?.(dt, this.mission.elapsedSeconds + this.victoryTimer);
+    this.updateCarrierSinking(dt);
 
     // Smooth autopilot victory cruise: gently level wings, slight heroic climb & fly forward
     this.player.spinPropellers(dt, 0.72);

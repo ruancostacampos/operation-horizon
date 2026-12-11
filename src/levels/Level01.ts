@@ -17,6 +17,9 @@ export interface LevelData {
   playerStartYaw: number;
   playerInitialThrottle: number;
   levelGroup: THREE.Group;
+  updateEnvironment?: (dt: number, elapsed: number) => void;
+  cloudLayerBand?: { minY: number; maxY: number };
+  seaSkimAltitude?: number;
 }
 
 export class Level01 {

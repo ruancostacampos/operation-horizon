@@ -2079,3 +2079,60 @@ kbd {
   border-color: var(--ac-cyan);
   background: rgba(66, 221, 245, 0.18);
 }
+
+/* === TACTICAL SORTIE LOADING OVERLAY === */
+.sortie-loading-overlay {
+  position: fixed;
+  inset: 0;
+  z-index: 60;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  background: radial-gradient(circle at center, rgba(8, 22, 34, 0.94) 0%, rgba(3, 10, 18, 0.98) 100%);
+  backdrop-filter: blur(6px);
+}
+
+.sortie-loading-overlay.hidden {
+  display: none;
+}
+
+.sortie-loading-box {
+  width: min(480px, 88vw);
+  padding: 28px 32px;
+  border-top: 1px solid rgba(56, 198, 255, 0.55);
+  border-bottom: 1px solid rgba(56, 198, 255, 0.55);
+  background: rgba(6, 18, 28, 0.72);
+  text-align: center;
+}
+
+.sortie-loading-title {
+  margin: 12px 0 18px;
+  font-family: var(--font-title);
+  font-size: 26px;
+  letter-spacing: 0.18em;
+  color: #E8F9FF;
+  text-shadow: 0 0 8px rgba(56, 198, 255, 0.65), 0 0 18px rgba(0, 145, 255, 0.35);
+}
+
+.sortie-loading-bar-track {
+  width: 100%;
+  height: 4px;
+  background: rgba(56, 198, 255, 0.16);
+  overflow: hidden;
+  margin-bottom: 14px;
+}
+
+.sortie-loading-bar-fill {
+  width: 15%;
+  height: 100%;
+  background: linear-gradient(90deg, #1E78B4, #7CE8FF);
+  box-shadow: 0 0 12px rgba(124, 232, 255, 0.85);
+  transition: width 0.18s ease-out;
+}
+
+.sortie-loading-status {
+  font-family: var(--font-tech);
+  font-size: 12px;
+  letter-spacing: 0.16em;
+  color: rgba(185, 235, 255, 0.85);
+}
