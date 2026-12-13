@@ -63,11 +63,73 @@
       <!-- Banner Luminoso DESTROYED -->
       <div id="hud-destroyed-flash" class="hidden">DESTROYED</div>
 
-      <!-- 3. Fixed Center Gun / Nose Boresight (-o-) -->
+      <!-- 2B. AWACS Radio Operator Portrait (Top-Right Optical Green Box) -->
+      <div id="hud-radio-portrait" class="hud-radio-portrait hidden">
+        <div class="radio-portrait-head">
+          <span class="radio-portrait-tag">COMMS // LIVE</span>
+        </div>
+        <div class="radio-portrait-frame">
+          <svg viewBox="0 0 110 105" width="110" height="105" aria-hidden="true">
+            <!-- Radar Dish / Tactical Grid Backdrop -->
+            <circle cx="55" cy="52" r="44" fill="none" stroke="rgba(118,232,138,0.16)" stroke-width="1" />
+            <line x1="11" y1="52" x2="99" y2="52" stroke="rgba(118,232,138,0.14)" stroke-width="1" />
+            <line x1="55" y1="8" x2="55" y2="96" stroke="rgba(118,232,138,0.14)" stroke-width="1" />
+            <!-- Stylized Monochrome Green AWACS Operator Silhouette with Tactical Headset -->
+            <path d="M22 104 C24 80 35 72 55 72 C75 72 86 80 88 104 Z" fill="rgba(118,232,138,0.34)" stroke="#76E88A" stroke-width="1.3" />
+            <ellipse cx="55" cy="43" rx="17" ry="21" fill="rgba(118,232,138,0.28)" stroke="#76E88A" stroke-width="1.4" />
+            <!-- Headset Band & Ear Cup -->
+            <path d="M36 42 C36 22 74 22 74 42" fill="none" stroke="#AEFFBC" stroke-width="2.4" />
+            <rect x="31" y="37" width="7" height="14" rx="2" fill="#76E88A" />
+            <rect x="72" y="37" width="7" height="14" rx="2" fill="#76E88A" />
+            <!-- Boom Mic -->
+            <path d="M35 48 Q42 58 53 56" fill="none" stroke="#AEFFBC" stroke-width="1.6" />
+            <circle cx="54" cy="56" r="2.2" fill="#AEFFBC" />
+            <!-- Tactical Visor Glasses -->
+            <rect x="43" y="38" width="24" height="6" rx="1.5" fill="rgba(174,255,188,0.55)" />
+          </svg>
+        </div>
+        <div id="hud-radio-callsign" class="radio-portrait-callsign">SKYWATCH</div>
+        <div class="radio-freq-bars" aria-hidden="true">
+          <span></span><span></span><span></span><span></span><span></span><span></span><span></span>
+        </div>
+      </div>
+
+      <!-- 3. Fixed Center Gun / Nose Boresight (-o-) + Directional Missile Threat Arc -->
       <div id="hud-center">
         <div id="pitch-ladder-mask">
           <div id="pitch-ladder"></div>
         </div>
+
+        <!-- Curved Red Gradient Directional Missile Threat Arc (AC7 360° Warning Ring) -->
+        <svg id="hud-threat-arc" class="hud-threat-arc hidden" viewBox="0 0 320 320" width="320" height="320" aria-hidden="true">
+          <defs>
+            <linearGradient id="threat-arc-grad" x1="0%" y1="0%" x2="100%" y2="0%">
+              <stop offset="0%" stop-color="#FF3838" stop-opacity="0" />
+              <stop offset="28%" stop-color="#FF3838" stop-opacity="0.72" />
+              <stop offset="50%" stop-color="#FF3838" stop-opacity="1" />
+              <stop offset="72%" stop-color="#FF3838" stop-opacity="0.72" />
+              <stop offset="100%" stop-color="#FF3838" stop-opacity="0" />
+            </linearGradient>
+          </defs>
+          <!-- Outer gradient warning arc (~78 deg span centered at top 0 deg, rotated dynamically in JS) -->
+          <path
+            d="M 76 47 A 142 142 0 0 1 244 47"
+            fill="none"
+            stroke="url(#threat-arc-grad)"
+            stroke-width="6"
+            stroke-linecap="round"
+          />
+          <!-- Inner crisp razor line -->
+          <path
+            d="M 96 57 A 132 132 0 0 1 224 57"
+            fill="none"
+            stroke="url(#threat-arc-grad)"
+            stroke-width="1.6"
+            stroke-linecap="round"
+          />
+          <!-- Directional apex chevron pointing toward threat -->
+          <polygon points="160,4 152,18 168,18" fill="#FF3838" />
+        </svg>
 
         <svg id="hud-reticle-svg" class="ac7-reticle-svg" viewBox="0 0 220 220" width="220" height="220">
           <!-- Flight Path / Gun Boresight (-o-) Fixo no Centro -->
@@ -92,15 +154,15 @@
             <span class="ac-gauge-unit">KTS</span>
           </div>
           <div class="ac7-pentagon-wrap left-pointer">
-            <svg class="ac7-pentagon-svg" viewBox="0 0 104 34" preserveAspectRatio="none">
-              <polygon points="1,1 88,1 102,17 88,33 1,33" />
+            <svg class="ac7-pentagon-svg" viewBox="0 0 106 34" preserveAspectRatio="none">
+              <polygon points="15,1 105,1 105,33 15,33 1,17" />
             </svg>
             <span id="hud-speed">320</span>
           </div>
         </div>
       </div>
 
-      <!-- 5. Altitude Indicator (Direita do Centro — Pentágono Vetorial + Régua) -->
+      <!-- 5. Altitude Indicator (Direita do Centro — Pentágono Vetorial Apontado para Fora) -->
       <div id="hud-right-panel" class="ac-gauge right">
         <div class="ac-gauge-body">
           <div class="ac-gauge-header right">
@@ -108,8 +170,8 @@
             <span class="ac-gauge-label">ALT</span>
           </div>
           <div class="ac7-pentagon-wrap right-pointer">
-            <svg class="ac7-pentagon-svg" viewBox="0 0 104 34" preserveAspectRatio="none">
-              <polygon points="16,1 103,1 103,33 16,33 2,17" />
+            <svg class="ac7-pentagon-svg" viewBox="0 0 106 34" preserveAspectRatio="none">
+              <polygon points="1,1 91,1 105,17 91,33 1,33" />
             </svg>
             <span id="hud-altitude">1200</span>
           </div>
@@ -138,6 +200,9 @@
       <!-- Indicador Discreto de Bônus de Voo Rasante (RALT < 80m & SPEED > 500) -->
       <div id="hud-low-alt-badge" class="hidden">LOW ALTITUDE +10/S</div>
 
+      <!-- Indicador Flutuante de Troca de Arma (1.2s sobre a aeronave: WEAPON1 MSL / WEAPON2 4AAM) -->
+      <div id="hud-weapon-switch-badge" class="hud-weapon-switch-badge hidden">WEAPON1 MSL</div>
+
       <!-- 7. Tactical Radar (Inferior Esquerdo — Canvas 2D 295x295 Full HD AC7) -->
       <div id="hud-radar-container" class="ac-radar-module">
         <div class="ac-radar-header">
@@ -152,19 +217,19 @@
         <div class="ac-module-tag right">WPN // SYS</div>
         <div class="ac7-wpn-list">
           <div class="ac7-wpn-row">
-            <span class="ac7-wpn-name">GUN</span>
+            <span class="ac7-wpn-name"><span class="wpn-cursor">&nbsp;</span>GUN</span>
             <span id="hud-gun-count" class="ac7-wpn-val">800</span>
           </div>
-          <div class="ac7-wpn-row active-wpn">
-            <span class="ac7-wpn-name">&gt;<span id="hud-msl-name">MSL</span></span>
+          <div id="hud-wpn-row-active" class="ac7-wpn-row active-wpn">
+            <span class="ac7-wpn-name"><span class="wpn-cursor">&gt;</span><span id="hud-msl-name">MSL</span></span>
             <span id="hud-msl-count" class="ac7-wpn-val">24</span>
           </div>
           <div class="ac7-wpn-row">
-            <span class="ac7-wpn-name">FLR</span>
+            <span class="ac7-wpn-name"><span class="wpn-cursor">&nbsp;</span>FLR</span>
             <span id="hud-flr-count" class="ac7-wpn-val">06</span>
           </div>
           <div class="ac7-wpn-row">
-            <span class="ac7-wpn-name">DMG</span>
+            <span class="ac7-wpn-name"><span class="wpn-cursor">&nbsp;</span>DMG</span>
             <span id="hud-hp-pct" class="ac7-wpn-val">0%</span>
           </div>
         </div>
@@ -172,9 +237,21 @@
         <div class="ac-divider"></div>
 
         <div class="ac7-aircraft-status">
-          <svg id="hud-msl-tube-1" class="ac7-msl-svg ready" viewBox="0 0 18 60" width="20" height="68">
-            <polygon points="9,2 14,14 12,14 12,48 16,55 12,55 9,52 6,55 2,55 6,48 6,14 4,14" />
-          </svg>
+          <!-- Left Wing Hardpoint Missile + Gradual Cooldown Charge Fill -->
+          <div class="ac7-hardpoint-unit">
+            <div class="ac7-charge-track">
+              <div id="hud-msl-bar-1" class="ac7-charge-fill" style="height: 100%"></div>
+            </div>
+            <svg id="hud-msl-tube-1" class="ac7-msl-svg ready" viewBox="0 0 18 60" width="20" height="68">
+              <defs>
+                <clipPath id="msl-clip-1">
+                  <polygon points="9,2 14,14 12,14 12,48 16,55 12,55 9,52 6,55 2,55 6,48 6,14 4,14" />
+                </clipPath>
+              </defs>
+              <rect id="hud-msl-fill-1" x="0" y="0" width="18" height="60" clip-path="url(#msl-clip-1)" class="msl-fill-rect" />
+              <polygon class="msl-outline" points="9,2 14,14 12,14 12,48 16,55 12,55 9,52 6,55 2,55 6,48 6,14 4,14" />
+            </svg>
+          </div>
 
           <svg id="hud-plane-silhouette" class="ac7-plane-svg" viewBox="0 0 80 80" width="90" height="90">
             <polygon
@@ -182,9 +259,21 @@
             />
           </svg>
 
-          <svg id="hud-msl-tube-2" class="ac7-msl-svg ready" viewBox="0 0 18 60" width="20" height="68">
-            <polygon points="9,2 14,14 12,14 12,48 16,55 12,55 9,52 6,55 2,55 6,48 6,14 4,14" />
-          </svg>
+          <!-- Right Wing Hardpoint Missile + Gradual Cooldown Charge Fill -->
+          <div class="ac7-hardpoint-unit">
+            <svg id="hud-msl-tube-2" class="ac7-msl-svg ready" viewBox="0 0 18 60" width="20" height="68">
+              <defs>
+                <clipPath id="msl-clip-2">
+                  <polygon points="9,2 14,14 12,14 12,48 16,55 12,55 9,52 6,55 2,55 6,48 6,14 4,14" />
+                </clipPath>
+              </defs>
+              <rect id="hud-msl-fill-2" x="0" y="0" width="18" height="60" clip-path="url(#msl-clip-2)" class="msl-fill-rect" />
+              <polygon class="msl-outline" points="9,2 14,14 12,14 12,48 16,55 12,55 9,52 6,55 2,55 6,48 6,14 4,14" />
+            </svg>
+            <div class="ac7-charge-track">
+              <div id="hud-msl-bar-2" class="ac7-charge-fill" style="height: 100%"></div>
+            </div>
+          </div>
         </div>
 
         <div id="hud-selected-target-footer" class="ac7-target-footer">NO TARGET &#9658;</div>
@@ -261,7 +350,7 @@
             </button>
             <button id="btn-open-aircraft" class="standby-item" type="button">
               <span class="standby-item-label">SELECT AIRCRAFT</span>
-              <span id="summary-aircraft" class="standby-item-meta">A-26 INVADER</span>
+              <span id="summary-aircraft" class="standby-item-meta">F-16C FALCON</span>
             </button>
             <button id="btn-open-weapon" class="standby-item" type="button">
               <span class="standby-item-label">SELECT SP WEAPON</span>
@@ -302,15 +391,19 @@
             </button>
           </div>
 
-          <!-- Level 2A: SELECT AIRCRAFT -->
+          <!-- Level 2A: SELECT AIRCRAFT (Turbine Fighter Fleet) -->
           <div id="menu-level-aircraft" class="standby-nav-list hidden">
-            <button id="btn-plane-a26" class="standby-item active" type="button">
-              <span class="cat-badge attacker">ATT</span>
-              <span class="standby-item-label">DOUGLAS A-26 INVADER</span>
-            </button>
-            <button id="btn-plane-soviet" class="standby-item" type="button">
+            <button id="btn-plane-f16c" class="standby-item active" type="button">
               <span class="cat-badge fighter">FTR</span>
-              <span class="standby-item-label">SOVIET WWII FIGHTER</span>
+              <span class="standby-item-label">F-16C FIGHTING FALCON</span>
+            </button>
+            <button id="btn-plane-fa18f" class="standby-item" type="button">
+              <span class="cat-badge multirole">MLT</span>
+              <span class="standby-item-label">F/A-18F SUPER HORNET</span>
+            </button>
+            <button id="btn-plane-su33" class="standby-item" type="button">
+              <span class="cat-badge attacker">FTR</span>
+              <span class="standby-item-label">SU-33 FLANKER-D</span>
             </button>
             <button id="btn-back-aircraft" class="standby-item standby-back" type="button">
               <span class="standby-item-label">&larr; BACK TO STANDBY</span>
@@ -331,8 +424,13 @@
             </button>
             <button id="btn-msl-4aam" class="standby-item locked" type="button" data-msl="4AAM" disabled>
               <span class="cat-badge fighter">4AAM</span>
-              <span class="standby-item-label">4AAM — QUAD LOCK (4x)</span>
+              <span class="standby-item-label">4AAM — QUAD AIR LOCK (4x)</span>
               <span class="badge-locked">LOCKED</span>
+            </button>
+            <button id="btn-msl-4agm" class="standby-item" type="button" data-msl="4AGM">
+              <span class="cat-badge attacker">4AGM</span>
+              <span class="standby-item-label">4AGM — AIR-TO-GROUND (4x)</span>
+              <span class="badge-unlocked">AVAILABLE</span>
             </button>
             <button id="btn-back-weapon" class="standby-item standby-back" type="button">
               <span class="standby-item-label">&larr; BACK TO STANDBY</span>
@@ -340,24 +438,24 @@
           </div>
 
           <p id="hangar-plane-desc" class="standby-desc">
-            Twin-engine ground-attack light bomber with reinforced armor and underwing capacity for up to 4 missiles.
+            Agile single-engine supersonic fighter with high thrust-to-weight ratio and responsive high-G dogfight handling.
           </p>
         </div>
 
         <!-- Lado Direito Transparente (Sem Caixas): Specs da Aeronave + Specs da Arma Lado a Lado -->
         <div class="standby-right">
           <div class="standby-spec-col">
-            <div id="hangar-plane-name" class="standby-col-title">DOUGLAS A-26 INVADER</div>
-            <div id="hangar-plane-role" class="ac7-bracket-tag">[ ATTACK / HEAVY • SKIN:01 ]</div>
+            <div id="hangar-plane-name" class="standby-col-title">F-16C FIGHTING FALCON</div>
+            <div id="hangar-plane-role" class="ac7-bracket-tag">[ MULTIROLE FIGHTER • SKIN:01 ]</div>
 
             <div class="ac7-bracket-tag standby-subtag">[ AIRCRAFT SPECIFICATIONS ]</div>
             <div class="specs-bars six-bars">
-              <div class="spec-row"><span>SPEED</span><div class="spec-bar"><div id="spec-spd" style="width: 78%"></div></div><span class="spec-cap">┘</span></div>
-              <div class="spec-row"><span>MOBILITY</span><div class="spec-bar"><div id="spec-mob" style="width: 72%"></div></div><span class="spec-cap">┘</span></div>
-              <div class="spec-row"><span>STABILITY</span><div class="spec-bar"><div id="spec-stb" style="width: 86%"></div></div><span class="spec-cap">┘</span></div>
-              <div class="spec-row"><span>AIR-TO-AIR</span><div class="spec-bar"><div id="spec-a2a" style="width: 74%"></div></div><span class="spec-cap">┘</span></div>
-              <div class="spec-row"><span>AIR-TO-GROUND</span><div class="spec-bar"><div id="spec-a2g" style="width: 92%"></div></div><span class="spec-cap">┘</span></div>
-              <div class="spec-row"><span>DEFENSE</span><div class="spec-bar"><div id="spec-arm" style="width: 88%"></div></div><span class="spec-cap">┘</span></div>
+              <div class="spec-row"><span>SPEED</span><div class="spec-bar"><div id="spec-spd" style="width: 84%"></div></div><span class="spec-cap">┘</span></div>
+              <div class="spec-row"><span>MOBILITY</span><div class="spec-bar"><div id="spec-mob" style="width: 88%"></div></div><span class="spec-cap">┘</span></div>
+              <div class="spec-row"><span>STABILITY</span><div class="spec-bar"><div id="spec-stb" style="width: 80%"></div></div><span class="spec-cap">┘</span></div>
+              <div class="spec-row"><span>AIR-TO-AIR</span><div class="spec-bar"><div id="spec-a2a" style="width: 86%"></div></div><span class="spec-cap">┘</span></div>
+              <div class="spec-row"><span>AIR-TO-GROUND</span><div class="spec-bar"><div id="spec-a2g" style="width: 78%"></div></div><span class="spec-cap">┘</span></div>
+              <div class="spec-row"><span>DEFENSE</span><div class="spec-bar"><div id="spec-arm" style="width: 74%"></div></div><span class="spec-cap">┘</span></div>
             </div>
 
             <div class="ac7-bracket-tag standby-subtag">[ WEAPONS AMMO ]</div>
@@ -374,17 +472,23 @@
             <div id="standby-wpn-role" class="ac7-bracket-tag">[ STANDARD MULTI-PURPOSE ]</div>
 
             <div class="ac7-bracket-tag standby-subtag">[ WEAPON SPECIFICATIONS ]</div>
-            <div class="specs-bars six-bars">
-              <div class="spec-row"><span>POWER</span><div class="spec-bar"><div id="wspec-pow" style="width: 72%"></div></div><span class="spec-cap">┘</span></div>
+            <div class="specs-bars six-bars segmented-bars">
+              <div class="spec-row"><span>AIR-TO-AIR</span><div class="spec-bar"><div id="wspec-a2a" style="width: 76%"></div></div><span class="spec-cap">┘</span></div>
+              <div class="spec-row"><span>AIR-TO-GROUND</span><div class="spec-bar"><div id="wspec-a2g" style="width: 68%"></div></div><span class="spec-cap">┘</span></div>
               <div class="spec-row"><span>HOMING</span><div class="spec-bar"><div id="wspec-hom" style="width: 76%"></div></div><span class="spec-cap">┘</span></div>
               <div class="spec-row"><span>RANGE</span><div class="spec-bar"><div id="wspec-rng" style="width: 70%"></div></div><span class="spec-cap">┘</span></div>
-              <div class="spec-row"><span>MULTI-LOCK</span><div class="spec-bar"><div id="wspec-mlk" style="width: 25%"></div></div><span class="spec-cap">┘</span></div>
+              <div class="spec-row"><span>RELOAD</span><div class="spec-bar"><div id="wspec-rld" style="width: 82%"></div></div><span class="spec-cap">┘</span></div>
             </div>
 
-            <div class="ac7-bracket-tag standby-subtag">[ MISSION TARGETS ]</div>
+            <div class="ac7-bracket-tag standby-subtag">[ WEAPON PROPERTIES ]</div>
+            <div class="weapon-concept-wrap">
+              <canvas id="weapon-concept-canvas" width="360" height="175"></canvas>
+            </div>
+
+            <div class="ac7-bracket-tag standby-subtag">[ WEAPONS AMMO ]</div>
             <div class="standby-ammo-grid">
-              <div><span>AIR</span><strong>04</strong></div>
-              <div><span>GROUND</span><strong>06</strong></div>
+              <div><span>SP.W</span><strong id="wpn-ammo-code">MSL</strong></div>
+              <div><span>ROUNDS</span><strong id="wpn-ammo-count">24</strong></div>
             </div>
           </div>
 
@@ -400,6 +504,7 @@
               <div><kbd>MOUSE</kbd><span>STEER (WHEN MOUSE STEER ON)</span></div>
               <div><kbd>LMB / SPACE</kbd><span>MACHINE GUN</span></div>
               <div><kbd>RMB / F</kbd><span>FIRE MISSILE</span></div>
+              <div><kbd>V / 1 / 2</kbd><span>SWITCH WEAPON (MSL / SP.W)</span></div>
               <div><kbd>MMB / R / TAB</kbd><span>CYCLE TARGET</span></div>
               <div><kbd>X / G</kbd><span>DEPLOY FLARES</span></div>
               <div><kbd>M / ESC</kbd><span>MUTE BGM / PAUSE</span></div>
@@ -451,6 +556,7 @@
             <div><kbd>SCROLL</kbd><span>Throttle Up / Down</span></div>
             <div><kbd>LMB / SPACE</kbd><span>Machine Gun</span></div>
             <div><kbd>RMB / F</kbd><span>Fire Missile</span></div>
+            <div><kbd>V / 1 / 2</kbd><span>Switch Weapon</span></div>
             <div><kbd>MMB / R / TAB</kbd><span>Cycle Target</span></div>
             <div><kbd>X / G</kbd><span>Deploy Flares</span></div>
             <div><kbd>M / ESC</kbd><span>Mute BGM / Pause</span></div>
@@ -476,6 +582,58 @@
           <button id="btn-restart-debrief" class="btn-primary" type="button">NEW SORTIE</button>
           <button id="btn-hangar-debrief" class="btn-secondary" type="button">RETURN TO HANGAR</button>
         </div>
+      </div>
+    </div>
+
+    <!-- 3D Topographic Tactical Briefing Screen (AC7 Cyan #38D6FF on #040B14) -->
+    <div id="tactical-briefing-overlay" class="tactical-briefing-overlay hidden">
+      <canvas id="briefing-3d-canvas" class="briefing-3d-canvas"></canvas>
+      <div class="briefing-hud-layer">
+        <div class="briefing-col-left">
+          <div class="briefing-block">
+            <div class="ac7-bracket-tag">[ OPERATION NAME ]</div>
+            <div id="briefing-op-name" class="briefing-main-title">OPERATION FIRST LIGHT</div>
+          </div>
+          <div class="briefing-block">
+            <div class="ac7-bracket-tag">[ OBJECTIVE ]</div>
+            <div id="briefing-objective" class="briefing-text"></div>
+          </div>
+          <div class="briefing-block">
+            <div class="ac7-bracket-tag">[ SKY CONDITIONS ]</div>
+            <div id="briefing-sky" class="briefing-text-mono"></div>
+          </div>
+          <div class="briefing-block">
+            <div class="ac7-bracket-tag">[ AREA COORDINATES ]</div>
+            <div id="briefing-coords" class="briefing-text-mono"></div>
+          </div>
+        </div>
+
+        <div class="briefing-col-right">
+          <div class="briefing-block">
+            <div class="ac7-bracket-tag">[ ALL ENEMIES ]</div>
+            <div class="briefing-enemy-table">
+              <div><span>AIR</span><strong id="briefing-cnt-air">05</strong></div>
+              <div><span>GROUND</span><strong id="briefing-cnt-ground">10</strong></div>
+              <div><span>NAVAL</span><strong id="briefing-cnt-naval">00</strong></div>
+              <div class="briefing-total-row"><span>TOTAL</span><strong id="briefing-cnt-total">15</strong></div>
+            </div>
+          </div>
+        </div>
+
+        <div class="briefing-footer-bar">
+          <button id="btn-briefing-back" class="btn-secondary" type="button">[ESC] BACK TO HANGAR</button>
+          <button id="btn-briefing-launch" class="btn-primary briefing-launch-btn" type="button">[ENTER] LAUNCH SORTIE</button>
+        </div>
+      </div>
+    </div>
+
+    <!-- AC7 Mission Title Card (2.5s blurred cyan dotted grid + horizontal cyan flare) -->
+    <div id="mission-title-card" class="mission-title-card hidden">
+      <div class="title-card-dots"></div>
+      <div class="title-card-flare"></div>
+      <div class="title-card-content">
+        <div id="title-card-code" class="title-card-code">MISSION 02</div>
+        <div id="title-card-name" class="title-card-name">Operation Iron Tide</div>
       </div>
     </div>
 

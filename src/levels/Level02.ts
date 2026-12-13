@@ -152,6 +152,7 @@ export class Level02 {
       playerStartYaw: Math.PI,
       playerInitialThrottle: 0.68,
       levelGroup,
+      getTerrainHeight: () => 0,
       updateEnvironment,
       cloudLayerBand: { minY: 900, maxY: 1400 },
       seaSkimAltitude: 60,
@@ -171,14 +172,19 @@ export class Level02 {
     const spawned: EnemyJet[] = [];
     const baseZ = Math.min(playerPos.z - 2200, -1400);
     const configs = [
-      { name: 'VIPER-1', x: -520, y: 1120, z: baseZ - 120, angle: 0.4 },
-      { name: 'VIPER-2', x: -160, y: 1180, z: baseZ - 260, angle: 1.9 },
-      { name: 'VIPER-3', x: 220, y: 1150, z: baseZ - 180, angle: 3.5 },
-      { name: 'VIPER-4', x: 560, y: 1210, z: baseZ - 320, angle: 5.0 },
+      { name: 'SU-27 VIPER-1', x: -520, y: 1120, z: baseZ - 120, angle: 0.4 },
+      { name: 'SU-27 VIPER-2', x: -160, y: 1180, z: baseZ - 260, angle: 1.9 },
+      { name: 'SU-27 VIPER-3', x: 220, y: 1150, z: baseZ - 180, angle: 3.5 },
+      { name: 'SU-27 VIPER-4', x: 560, y: 1210, z: baseZ - 320, angle: 5.0 },
     ];
 
     for (const cfg of configs) {
-      const mesh = assets.getModel(enemyModelKey) ?? assets.getModel('enemy_jet') ?? createFallbackJet();
+      const mesh =
+        assets.getModel('su27_flanker') ??
+        assets.getModel('mig21_bison') ??
+        assets.getModel(enemyModelKey) ??
+        assets.getModel('enemy_jet') ??
+        createFallbackJet();
       const jet = new EnemyJet({
         name: cfg.name,
         mesh,
@@ -299,10 +305,15 @@ export class Level02 {
     carrierPos: THREE.Vector3,
     escortNumber: number
   ): EnemyJet {
-    const mesh = assets.getModel(enemyModelKey) ?? assets.getModel('enemy_jet') ?? createFallbackJet();
+    const mesh =
+      assets.getModel('su27_flanker') ??
+      assets.getModel('mig21_bison') ??
+      assets.getModel(enemyModelKey) ??
+      assets.getModel('enemy_jet') ??
+      createFallbackJet();
     const launchPos = carrierPos.clone().add(new THREE.Vector3(90, 85, 0));
     const jet = new EnemyJet({
-      name: `LEVIATHAN ESCORT-${escortNumber}`,
+      name: `SU-27 ESCORT-${escortNumber}`,
       mesh,
       patrolCenter: carrierPos.clone(),
       patrolRadius: 1050,

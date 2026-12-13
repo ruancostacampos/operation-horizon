@@ -3,6 +3,7 @@ import { Entity } from './Entity';
 import type { FlightInput } from '../core/InputManager';
 import type { AircraftModelKey, AssetManager } from '../core/AssetManager';
 import type { MissileLoadoutKey } from '../systems/WeaponSystem';
+import { updateAfterburnerInstance } from '../effects/AfterburnerEffect';
 
 const LOCAL_X = new THREE.Vector3(1, 0, 0);
 const LOCAL_Y = new THREE.Vector3(0, 1, 0);
@@ -12,7 +13,37 @@ const LOCAL_Z = new THREE.Vector3(0, 0, 1);
  * Under-wing missile hardpoint offsets in normalized aircraft local space (+Z = nose, +Y = up).
  * Heavy aircraft (Douglas A-26) support up to 4 pylons; light fighters (Soviet WWII) support up to 2.
  */
-const AIRCRAFT_HARDPOINTS: Record<AircraftModelKey, { two: THREE.Vector3[]; four: THREE.Vector3[] | null }> = {
+const AIRCRAFT_HARDPOINTS: Record<AircraftModelKey, { two: THREE.Vector3[]; four: THREE.Vector3[] | null; wingSpanHalf: number }> = {
+  f16c: {
+    two: [new THREE.Vector3(-2.55, -0.45, -1.65), new THREE.Vector3(2.55, -0.45, -1.65)],
+    four: [
+      new THREE.Vector3(-2.15, -0.48, -1.35),
+      new THREE.Vector3(2.15, -0.48, -1.35),
+      new THREE.Vector3(-3.35, -0.44, -2.15),
+      new THREE.Vector3(3.35, -0.44, -2.15),
+    ],
+    wingSpanHalf: 4.9,
+  },
+  fa18f: {
+    two: [new THREE.Vector3(-3.1, -0.48, -1.55), new THREE.Vector3(3.1, -0.48, -1.55)],
+    four: [
+      new THREE.Vector3(-2.55, -0.5, -1.25),
+      new THREE.Vector3(2.55, -0.5, -1.25),
+      new THREE.Vector3(-4.15, -0.46, -1.95),
+      new THREE.Vector3(4.15, -0.46, -1.95),
+    ],
+    wingSpanHalf: 6.1,
+  },
+  su33: {
+    two: [new THREE.Vector3(-3.35, -0.52, -1.85), new THREE.Vector3(3.35, -0.52, -1.85)],
+    four: [
+      new THREE.Vector3(-2.7, -0.54, -1.5),
+      new THREE.Vector3(2.7, -0.54, -1.5),
+      new THREE.Vector3(-4.5, -0.5, -2.35),
+      new THREE.Vector3(4.5, -0.5, -2.35),
+    ],
+    wingSpanHalf: 6.7,
+  },
   douglas_a26: {
     two: [new THREE.Vector3(-4.65, -0.34, 1.75), new THREE.Vector3(4.65, -0.34, 1.75)],
     four: [
@@ -21,10 +52,12 @@ const AIRCRAFT_HARDPOINTS: Record<AircraftModelKey, { two: THREE.Vector3[]; four
       new THREE.Vector3(-5.85, -0.22, 1.42),
       new THREE.Vector3(5.85, -0.22, 1.42),
     ],
+    wingSpanHalf: 7.6,
   },
   soviet_plane: {
     two: [new THREE.Vector3(-3.1, -0.54, 1.35), new THREE.Vector3(3.1, -0.54, 1.35)],
     four: null, // Wing too small for 4 under-wing missiles
+    wingSpanHalf: 6.2,
   },
 };
 
@@ -52,7 +85,12 @@ export class PlayerJet extends Entity {
   private readonly camUp = new THREE.Vector3(0, 1, 0);
 
   private afterburners: THREE.Object3D[] = [];
+  private smoothedThrottle = 0.55;
+  private smoothedAfterburner = 0;
+  private exhaustTime = 0;
   private propellers: THREE.Object3D[] = [];
+  private landingGearParts: THREE.Object3D[] = [];
+  private landingGearClosedParts: THREE.Object3D[] = [];
   private readonly mountedWeaponsGroup = new THREE.Group();
   private activeHardpoints: THREE.Vector3[] = [];
   private cameraInitialized = false;
@@ -88,6 +126,12 @@ export class PlayerJet extends Entity {
       }
       if (child.userData?.isPropeller) {
         this.propellers.push(child);
+      }
+      if (child.userData?.isLandingGear) {
+        this.landingGearParts.push(child);
+      }
+      if (child.userData?.isLandingGearClosed) {
+        this.landingGearClosedParts.push(child);
       }
     });
 
@@ -127,9 +171,56 @@ export class PlayerJet extends Entity {
   ): void {
     this.mountedWeaponsGroup.clear();
     this.mesh.updateMatrixWorld(true);
-
     const cfg = AIRCRAFT_HARDPOINTS[aircraftKey];
-    const basePoints = loadout === '4AAM' && cfg.four ? cfg.four : cfg.two;
+
+    // Only raycast against solid airframe meshes (skip Sprites, landing gear, afterburner & mounted missiles)
+    const airframeMeshes: THREE.Mesh[] = [];
+    this.mesh.traverse((child) => {
+      if (!(child instanceof THREE.Mesh)) return;
+      if (child.userData?.isLandingGear || child.userData?.isLandingGearClosed) return;
+      let cur: THREE.Object3D | null = child;
+      while (cur) {
+        if (cur.name === 'afterburner_core' || cur.name === 'mounted_underwing_missiles') return;
+        cur = cur.parent;
+      }
+      airframeMeshes.push(child);
+    });
+
+    // Measure exact physical wingtip coordinates directly from the normalized airframe vertices
+    // so wingtip condensation trails attach flush to the wingtips with zero floating gap!
+    const invRoot = this.mesh.matrixWorld.clone().invert();
+    const tmpVert = new THREE.Vector3();
+    let maxAbsX = 0;
+    let tipY = -0.08;
+    let tipZ = -1.6;
+    for (const m of airframeMeshes) {
+      const posAttr = m.geometry?.attributes?.position;
+      if (!posAttr) continue;
+      m.updateMatrixWorld();
+      const localMat = invRoot.clone().multiply(m.matrixWorld);
+      const step = Math.max(1, Math.floor(posAttr.count / 1200));
+      for (let i = 0; i < posAttr.count; i += step) {
+        tmpVert.fromBufferAttribute(posAttr, i).applyMatrix4(localMat);
+        const ax = Math.abs(tmpVert.x);
+        if (ax > maxAbsX) {
+          maxAbsX = ax;
+          tipY = tmpVert.y;
+          tipZ = tmpVert.z;
+        }
+      }
+    }
+
+    const measuredHalfSpan = maxAbsX > 1.5 ? maxAbsX : cfg.wingSpanHalf;
+    const trailX = Math.max(1.2, measuredHalfSpan - 0.08);
+    this.leftTipLocal.set(trailX, tipY, tipZ - 0.12);
+    this.rightTipLocal.set(-trailX, tipY, tipZ - 0.12);
+
+    // Scale hardpoint X offsets proportionally if the actual normalized model wingspan differs from nominal
+    const spanScale = THREE.MathUtils.clamp(measuredHalfSpan / Math.max(1, cfg.wingSpanHalf), 0.72, 1.15);
+
+    const useFour = (loadout === '4AAM' || loadout === '4AGM') && cfg.four !== null;
+    const rawPoints = useFour && cfg.four ? cfg.four : cfg.two;
+    const basePoints = rawPoints.map((p) => new THREE.Vector3(p.x * spanScale, p.y, p.z));
     const snappedHardpoints: THREE.Vector3[] = [];
 
     const modelKey = loadout === 'MSL' ? 'aim9_missile' : 'aim120_missile';
@@ -150,7 +241,7 @@ export class PlayerJet extends Entity {
       raycaster.set(rayOriginWorld, rayDirWorld);
       raycaster.far = 8.0;
 
-      const hits = raycaster.intersectObject(this.mesh, true);
+      const hits = raycaster.intersectObjects(airframeMeshes, false);
       let wingBottomY: number | null = null;
       if (hits.length > 0) {
         hitLocal.copy(hits[0].point);
@@ -205,6 +296,11 @@ export class PlayerJet extends Entity {
     scene.remove(this.leftTrailLine, this.rightTrailLine);
   }
 
+  public setLandingGearDeployed(deployed: boolean): void {
+    for (const p of this.landingGearParts) p.visible = deployed;
+    for (const p of this.landingGearClosedParts) p.visible = !deployed;
+  }
+
   public reset(position: THREE.Vector3, yawRad = 0, initialThrottle = 0.55): void {
     this.mesh.position.copy(position);
     this.mesh.quaternion.setFromAxisAngle(LOCAL_Y, yawRad);
@@ -220,6 +316,11 @@ export class PlayerJet extends Entity {
     this.cameraInitialized = false;
     this.trailInitialized = false;
     this.trailMat.opacity = 0;
+    this.smoothedThrottle = initialThrottle;
+    this.smoothedAfterburner = 0;
+    for (const ab of this.afterburners) {
+      updateAfterburnerInstance(ab, 0, 0, 0);
+    }
   }
 
   public applyFlightControls(input: FlightInput, dt: number): void {
@@ -295,10 +396,15 @@ export class PlayerJet extends Entity {
       this.mesh.position.z = (this.mesh.position.z / dist) * maxRadius;
     }
 
-    // Scale afterburner glow & spin propellers with throttle
-    const glowScale = 0.7 + this.throttle * 1.4;
+    // Smoothly drive volumetric GLSL afterburner, flame sprite chain & heat-haze directly on each cloned nozzle
+    this.exhaustTime += dt;
+    const smoothRate = 1 - Math.exp(-5.5 * dt);
+    const targetAb = THREE.MathUtils.clamp((this.throttle - 0.68) / 0.32, 0, 1);
+    this.smoothedThrottle = THREE.MathUtils.lerp(this.smoothedThrottle, this.throttle, smoothRate);
+    this.smoothedAfterburner = THREE.MathUtils.lerp(this.smoothedAfterburner, targetAb, smoothRate);
+
     for (const ab of this.afterburners) {
-      ab.scale.set(1, glowScale, 1);
+      updateAfterburnerInstance(ab, this.exhaustTime, this.smoothedThrottle, this.smoothedAfterburner);
     }
     const propSpeed = 24 + this.throttle * 34;
     for (const prop of this.propellers) {
@@ -432,6 +538,16 @@ export class PlayerJet extends Entity {
       } else {
         prop.rotation.z += propSpeed * dt;
       }
+    }
+
+    // Keep jet afterburner smoothly animated during victory / cinematic flyby
+    this.exhaustTime += dt;
+    const smoothRate = 1 - Math.exp(-dt * 5.0);
+    this.smoothedThrottle = THREE.MathUtils.lerp(this.smoothedThrottle, throttleOverride, smoothRate);
+    const targetAb = THREE.MathUtils.clamp((throttleOverride - 0.65) / 0.35, 0, 1);
+    this.smoothedAfterburner = THREE.MathUtils.lerp(this.smoothedAfterburner, targetAb, smoothRate);
+    for (const ab of this.afterburners) {
+      updateAfterburnerInstance(ab, this.exhaustTime, this.smoothedThrottle, this.smoothedAfterburner);
     }
   }
 

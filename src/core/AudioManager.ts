@@ -37,9 +37,16 @@ export class AudioManager {
   private masterGain: GainNode | null = null;
   private alertBusGain: GainNode | null = null;
 
-  // Sampled engine loop (engine_loop.ogg) + low-pass filter
+  // Sampled engine loops: 2-layer real jet turbine (idle whine + afterburner roar) + legacy prop for enemies
   private engineBuffer: AudioBuffer | null = null;
+  private jetIdleBuffer: AudioBuffer | null = null;
+  private jetAfterburnerBuffer: AudioBuffer | null = null;
+  private jetStartupBuffer: AudioBuffer | null = null;
   private engineSource: AudioBufferSourceNode | null = null;
+  private jetIdleSource: AudioBufferSourceNode | null = null;
+  private jetIdleGain: GainNode | null = null;
+  private jetAfterburnerSource: AudioBufferSourceNode | null = null;
+  private jetAfterburnerGain: GainNode | null = null;
   private engineGain: GainNode | null = null;
   private engineFilter: BiquadFilterNode | null = null;
 
@@ -372,6 +379,16 @@ export class AudioManager {
       this.engineGain.gain.cancelScheduledValues(now);
       this.engineGain.gain.setValueAtTime(0, now);
     }
+    // Play subtle jet turbine spool-up on sortie launch
+    if (this.ctx && this.masterGain && this.jetStartupBuffer && !this.muted) {
+      const src = this.ctx.createBufferSource();
+      src.buffer = this.jetStartupBuffer;
+      const g = this.ctx.createGain();
+      g.gain.value = 0.24;
+      src.connect(g);
+      g.connect(this.masterGain);
+      src.start(this.ctx.currentTime);
+    }
     for (const posAudio of this.enemyPositionalAudios.values()) {
       posAudio.setVolume(0);
     }
@@ -457,7 +474,10 @@ export class AudioManager {
   }
 
   private startSampledEngineLoop(): void {
-    if (!this.ctx || !this.engineFilter || !this.engineBuffer || this.engineSource) return;
+    if (!this.ctx || !this.engineFilter) return;
+
+    const hasJetLayers = Boolean(this.jetIdleBuffer && this.jetAfterburnerBuffer);
+    if (!hasJetLayers && !this.engineBuffer) return;
 
     if (this.fallbackOsc) {
       try {
@@ -473,6 +493,37 @@ export class AudioManager {
       this.fallbackGain = null;
     }
 
+    // Prefer the 2-layer real fighter jet turbine (idle compressor whine + full-thrust afterburner roar)
+    if (hasJetLayers) {
+      if (this.jetIdleSource && this.jetAfterburnerSource) return;
+
+      const idleGain = this.ctx.createGain();
+      idleGain.gain.value = 0.5;
+      const idleSrc = this.ctx.createBufferSource();
+      idleSrc.buffer = this.jetIdleBuffer;
+      idleSrc.loop = true;
+      idleSrc.playbackRate.value = 1.0;
+      idleSrc.connect(idleGain);
+      idleGain.connect(this.engineFilter);
+      idleSrc.start();
+      this.jetIdleSource = idleSrc;
+      this.jetIdleGain = idleGain;
+
+      const abGain = this.ctx.createGain();
+      abGain.gain.value = 0.18;
+      const abSrc = this.ctx.createBufferSource();
+      abSrc.buffer = this.jetAfterburnerBuffer;
+      abSrc.loop = true;
+      abSrc.playbackRate.value = 1.0;
+      abSrc.connect(abGain);
+      abGain.connect(this.engineFilter);
+      abSrc.start();
+      this.jetAfterburnerSource = abSrc;
+      this.jetAfterburnerGain = abGain;
+      return;
+    }
+
+    if (this.engineSource) return;
     const src = this.ctx.createBufferSource();
     src.buffer = this.engineBuffer;
     src.loop = true;
@@ -529,8 +580,22 @@ export class AudioManager {
       { key: 'l2_radio_07', url: '/audio/levels/level02/radio_07.ogg' },
     ];
 
-    const [engineBuf, cannonBuf, launchBuf, explosionBuf, stallBuf, lockToneBuf, ...restVoices] = await Promise.all([
+    const [
+      engineBuf,
+      jetIdleBuf,
+      jetAbBuf,
+      jetStartupBuf,
+      cannonBuf,
+      launchBuf,
+      explosionBuf,
+      stallBuf,
+      lockToneBuf,
+      ...restVoices
+    ] = await Promise.all([
       loadOne('/audio/engine_loop.ogg'),
+      loadOne('/audio/jet_idle_loop.ogg'),
+      loadOne('/audio/jet_afterburner_loop.ogg'),
+      loadOne('/audio/jet_startup.ogg'),
       loadOne('/audio/cannon_fire.ogg'),
       loadOne('/audio/missile_fire.ogg'),
       loadOne('/audio/explosion.ogg'),
@@ -542,6 +607,9 @@ export class AudioManager {
     ]);
 
     this.engineBuffer = engineBuf;
+    this.jetIdleBuffer = jetIdleBuf;
+    this.jetAfterburnerBuffer = jetAbBuf;
+    this.jetStartupBuffer = jetStartupBuf;
     this.cannonBuffer = cannonBuf;
     this.missileLaunchBuffer = launchBuf;
     this.explosionBuffer = explosionBuf;
@@ -566,7 +634,7 @@ export class AudioManager {
       this.pumpAwacsQueue();
     }
 
-    if (this.engineBuffer) {
+    if (this.jetIdleBuffer || this.engineBuffer) {
       this.startSampledEngineLoop();
       for (const mesh of this.pendingEnemyMeshes) {
         this.attachEnemyEngineAudio(mesh);
@@ -930,18 +998,35 @@ export class AudioManager {
     }
     const fade = this.getSortieFadeFactor();
 
-    // Dynamic pitch: 0.75 (idle) -> 1.45 (full throttle)
-    const dynamicPitch = 0.75 + t * 0.7;
-    if (this.engineSource) {
-      this.engineSource.playbackRate.setTargetAtTime(dynamicPitch, now, 0.08);
-    } else if (this.fallbackOsc) {
-      this.fallbackOsc.frequency.setTargetAtTime(58 + t * 95, now, 0.08);
-    }
+    // 2-Layer Real Fighter Jet Turbine modulation (present AC7 turbine hum/whine even at low speed + roaring afterburner)
+    if (this.jetIdleSource && this.jetIdleGain && this.jetAfterburnerSource && this.jetAfterburnerGain) {
+      const abBoost = THREE.MathUtils.clamp((t - 0.65) / 0.35, 0, 1);
+      // Idle/cruise turbine compressor whine stays clearly audible at low speeds and rises in pitch with throttle
+      this.jetIdleSource.playbackRate.setTargetAtTime(0.9 + t * 0.42, now, 0.09);
+      this.jetIdleGain.gain.setTargetAtTime(0.88 - abBoost * 0.26, now, 0.1);
 
-    // Dynamic low-pass filter: 800 Hz -> 4000 Hz (also opens gently during fade-in)
-    const filterFreq = 450 + (350 + Math.pow(t, 1.5) * 3200) * fade;
-    this.engineFilter.frequency.setTargetAtTime(filterFreq, now, 0.1);
-    this.engineGain.gain.setTargetAtTime((0.16 + t * 0.22) * fade, now, 0.1);
+      // Jet exhaust roar body is present even at low throttle (0.28) and surges powerfully into full afterburner
+      this.jetAfterburnerSource.playbackRate.setTargetAtTime(0.84 + t * 0.36 + abBoost * 0.12, now, 0.09);
+      const abLayerGain = 0.28 + Math.pow(t, 1.2) * 0.44 + abBoost * abBoost * 0.42;
+      this.jetAfterburnerGain.gain.setTargetAtTime(abLayerGain, now, 0.09);
+
+      // Keep filter open enough at low speed (1850 Hz) so the turbine whine & exhaust body are always clear
+      const filterFreq = 1200 + (650 + Math.pow(t, 1.25) * 6200 + abBoost * 4000) * fade;
+      this.engineFilter.frequency.setTargetAtTime(filterFreq, now, 0.1);
+      this.engineGain.gain.setTargetAtTime((0.42 + t * 0.24 + abBoost * 0.1) * fade, now, 0.1);
+    } else {
+      // Legacy fallback single-layer pitch & filter
+      const dynamicPitch = 0.75 + t * 0.7;
+      if (this.engineSource) {
+        this.engineSource.playbackRate.setTargetAtTime(dynamicPitch, now, 0.08);
+      } else if (this.fallbackOsc) {
+        this.fallbackOsc.frequency.setTargetAtTime(58 + t * 95, now, 0.08);
+      }
+
+      const filterFreq = 450 + (350 + Math.pow(t, 1.5) * 3200) * fade;
+      this.engineFilter.frequency.setTargetAtTime(filterFreq, now, 0.1);
+      this.engineGain.gain.setTargetAtTime((0.16 + t * 0.22) * fade, now, 0.1);
+    }
 
     // Tick down per-voice cooldowns
     for (const [k, v] of this.voiceCooldowns.entries()) {
@@ -1116,18 +1201,40 @@ export class AudioManager {
     noise.start(now);
   }
 
-  public playExplosion(intensity = 1): void {
+  private readonly tmpListenerPos = new THREE.Vector3();
+
+  public playExplosion(intensity = 1, worldPos?: THREE.Vector3): void {
     if (!this.ctx || !this.masterGain || this.muted) return;
+
+    let distGain = 1.0;
+    let cutoffHz = 18000;
+    if (worldPos) {
+      this.listener.getWorldPosition(this.tmpListenerPos);
+      const dist = worldPos.distanceTo(this.tmpListenerPos);
+      if (dist > 4400) return;
+      // Realistic inverse-distance rolloff + atmospheric low-pass thunder filter over long range
+      distGain = 1 / (1 + Math.pow(dist / 360, 1.55));
+      const farFactor = THREE.MathUtils.clamp((dist - 180) / 2400, 0, 1);
+      cutoffHz = THREE.MathUtils.lerp(18000, 380, Math.pow(farFactor, 0.72));
+    }
+
+    const finalGain = Math.min(0.95, 0.82 * intensity * distGain);
+    if (finalGain < 0.015) return;
 
     if (this.explosionBuffer) {
       const src = this.ctx.createBufferSource();
       src.buffer = this.explosionBuffer;
-      src.playbackRate.value = 0.92 + Math.random() * 0.18;
+      src.playbackRate.value = 0.9 + Math.random() * 0.16;
+
+      const filter = this.ctx.createBiquadFilter();
+      filter.type = 'lowpass';
+      filter.frequency.value = cutoffHz;
 
       const gain = this.ctx.createGain();
-      gain.gain.value = Math.min(1.0, 0.85 * intensity);
+      gain.gain.value = finalGain;
 
-      src.connect(gain);
+      src.connect(filter);
+      filter.connect(gain);
       gain.connect(this.masterGain);
       src.start();
       return;
@@ -1147,11 +1254,11 @@ export class AudioManager {
 
     const filter = this.ctx.createBiquadFilter();
     filter.type = 'lowpass';
-    filter.frequency.setValueAtTime(340, now);
+    filter.frequency.setValueAtTime(Math.min(cutoffHz, 340), now);
     filter.frequency.exponentialRampToValueAtTime(48, now + duration);
 
     const gain = this.ctx.createGain();
-    gain.gain.setValueAtTime(0.55 * intensity, now);
+    gain.gain.setValueAtTime(0.55 * intensity * distGain, now);
     gain.gain.exponentialRampToValueAtTime(0.005, now + duration);
 
     noise.connect(filter);

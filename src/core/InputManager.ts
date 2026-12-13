@@ -7,6 +7,7 @@ export interface FlightInput {
   fireMissile: boolean; // F, Right Mouse, or Enter (edge-triggered)
   cycleTarget: boolean; // R, C, Tab, or Middle Mouse (edge-triggered)
   deployFlares: boolean; // X or G (edge-triggered)
+  switchWeapon: 0 | 1 | 2 | 3; // 0 = none, 1 = WEAPON1 (Digit1), 2 = WEAPON2 (Digit2), 3 = toggle (V)
   togglePause: boolean; // Escape (edge-triggered)
 }
 
@@ -16,6 +17,7 @@ export class InputManager {
   private missileQueued = false;
   private cycleTargetQueued = false;
   private flareQueued = false;
+  private switchWeaponQueued: 0 | 1 | 2 | 3 = 0;
   private pauseQueued = false;
   private wheelThrottleDelta = 0;
   private prevGamepadButtons = new Set<number>();
@@ -98,6 +100,9 @@ export class InputManager {
       if (e.code === 'KeyF' || e.code === 'Enter') this.missileQueued = true;
       if (e.code === 'KeyR' || e.code === 'KeyC' || e.code === 'Tab') this.cycleTargetQueued = true;
       if (e.code === 'KeyX' || e.code === 'KeyG') this.flareQueued = true;
+      if (e.code === 'KeyV') this.switchWeaponQueued = 3;
+      if (e.code === 'Digit1') this.switchWeaponQueued = 1;
+      if (e.code === 'Digit2') this.switchWeaponQueued = 2;
       if (e.code === 'Escape' || e.code === 'KeyP') this.pauseQueued = true;
     }
     this.keys.add(e.code);
@@ -204,11 +209,13 @@ export class InputManager {
     let fireMissile = this.missileQueued;
     let cycleTarget = this.cycleTargetQueued;
     const deployFlares = this.flareQueued;
+    const switchWeapon = this.switchWeaponQueued;
     let togglePause = this.pauseQueued;
 
     this.missileQueued = false;
     this.cycleTargetQueued = false;
     this.flareQueued = false;
+    this.switchWeaponQueued = 0;
     this.pauseQueued = false;
 
     // Gamepad API support
@@ -252,6 +259,7 @@ export class InputManager {
       fireMissile,
       cycleTarget,
       deployFlares,
+      switchWeapon,
       togglePause,
     };
   }

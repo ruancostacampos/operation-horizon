@@ -8,7 +8,7 @@ import { AudioManager } from '../core/AudioManager';
 import { AssetManager } from '../core/AssetManager';
 import { ParticleSystem } from './ParticleSystem';
 
-export type MissileLoadoutKey = 'MSL' | '2AAM' | '4AAM';
+export type MissileLoadoutKey = 'MSL' | '2AAM' | '4AAM' | '4AGM';
 
 export interface GunBullet {
   mesh: THREE.Mesh;
@@ -26,7 +26,11 @@ export class WeaponSystem {
   public lockedTargets: Entity[] = [];
   public isLocked = false;
   public loadout: MissileLoadoutKey = 'MSL';
+  public spLoadout: MissileLoadoutKey = 'MSL';
+  public activeWeaponSlot: 1 | 2 = 1;
   public missileAmmo = 24;
+  private mslSlotAmmo = 24;
+  private spSlotAmmo = 0;
   public gunAmmo = 800;
   public flareAmmo = 6;
   public flareCooldown = 0;
@@ -110,7 +114,16 @@ export class WeaponSystem {
     this.selectedTarget = null;
     this.lockedTargets = [];
     this.isLocked = false;
-    this.missileAmmo = this.loadout === '4AAM' ? 40 : this.loadout === '2AAM' ? 32 : 24;
+    this.mslSlotAmmo = 24;
+    this.spSlotAmmo =
+      this.spLoadout === '4AAM' || this.spLoadout === '4AGM'
+        ? 40
+        : this.spLoadout === '2AAM'
+          ? 32
+          : 0;
+    this.activeWeaponSlot = this.spLoadout !== 'MSL' ? 2 : 1;
+    this.loadout = this.activeWeaponSlot === 2 ? this.spLoadout : 'MSL';
+    this.missileAmmo = this.activeWeaponSlot === 2 ? this.spSlotAmmo : this.mslSlotAmmo;
     this.gunAmmo = 800;
     this.flareAmmo = 6;
     this.flareCooldown = 0;
@@ -121,12 +134,78 @@ export class WeaponSystem {
   }
 
   public setLoadout(loadout: MissileLoadoutKey): void {
+    this.spLoadout = loadout;
+    this.mslSlotAmmo = 24;
+    this.spSlotAmmo =
+      loadout === '4AAM' || loadout === '4AGM' ? 40 : loadout === '2AAM' ? 32 : 0;
+    this.activeWeaponSlot = loadout !== 'MSL' ? 2 : 1;
     this.loadout = loadout;
-    this.missileAmmo = loadout === '4AAM' ? 40 : loadout === '2AAM' ? 32 : 24;
+    this.missileAmmo = this.activeWeaponSlot === 2 ? this.spSlotAmmo : this.mslSlotAmmo;
+  }
+
+  public switchWeapon(targetSlot?: 1 | 2): { slot: 1 | 2; name: MissileLoadoutKey } {
+    // Save current slot ammo before switching
+    if (this.activeWeaponSlot === 1) {
+      this.mslSlotAmmo = this.missileAmmo;
+    } else {
+      this.spSlotAmmo = this.missileAmmo;
+    }
+
+    if (this.spLoadout === 'MSL') {
+      // Only standard MSL equipped
+      this.activeWeaponSlot = 1;
+      this.loadout = 'MSL';
+      this.missileAmmo = this.mslSlotAmmo;
+      this.audio.playTargetSwitch();
+      return { slot: 1, name: 'MSL' };
+    }
+
+    const nextSlot: 1 | 2 = targetSlot ?? (this.activeWeaponSlot === 1 ? 2 : 1);
+    this.activeWeaponSlot = nextSlot;
+    this.loadout = nextSlot === 2 ? this.spLoadout : 'MSL';
+    this.missileAmmo = nextSlot === 2 ? this.spSlotAmmo : this.mslSlotAmmo;
+    this.lockedTargets = [];
+    this.isLocked = false;
+    this.audio.playTargetSwitch();
+    return { slot: nextSlot, name: this.loadout };
+  }
+
+  public getTubeReloadDuration(): number {
+    return this.tubeReloadTime + (this.getMaxLocks() > 1 ? 0.6 : 0);
+  }
+
+  public getTubeChargeRatio(tubeIndex: 0 | 1): number {
+    if (this.missileAmmo <= 0) return 0;
+    const total = this.getTubeReloadDuration();
+    const remaining = this.tubeCooldowns[tubeIndex];
+    if (remaining <= 0) return 1;
+    return THREE.MathUtils.clamp(1 - remaining / total, 0, 1);
+  }
+
+  /**
+   * Returns how many missiles in a multi-lock salvo are currently assigned to `target`.
+   */
+  public getLockCountForTarget(target: Entity): number {
+    const n = this.lockedTargets.length;
+    if (n === 0) return 0;
+    const idx = this.lockedTargets.indexOf(target);
+    if (idx === -1) return 0;
+    const maxLocks = this.getMaxLocks();
+    if (maxLocks <= 1) return 1;
+    const volley = Math.min(this.missileAmmo, maxLocks);
+    let count = 0;
+    for (let i = 0; i < volley; i++) {
+      if (this.lockedTargets[i % n] === target) count++;
+    }
+    return Math.max(1, count);
   }
 
   public getMaxLocks(): number {
-    return this.loadout === '4AAM' ? 4 : this.loadout === '2AAM' ? 2 : 1;
+    return this.loadout === '4AAM' || this.loadout === '4AGM'
+      ? 4
+      : this.loadout === '2AAM'
+        ? 2
+        : 1;
   }
 
   private sortTargetsByAim(player: PlayerJet, enemies: Entity[]): Entity[] {

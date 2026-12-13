@@ -1,16 +1,26 @@
 import * as THREE from 'three';
 import { GLTFLoader, type GLTFParser } from 'three/examples/jsm/loaders/GLTFLoader.js';
+import { MeshoptDecoder } from 'three/examples/jsm/libs/meshopt_decoder.module.js';
 import * as SkeletonUtils from 'three/examples/jsm/utils/SkeletonUtils.js';
+import { createAfterburnerNozzle } from '../effects/AfterburnerEffect';
 
 export type ModelKey =
+  | 'f16c'
+  | 'fa18f'
+  | 'su33'
   | 'douglas_a26'
   | 'soviet_plane'
+  | 'mig21_bison'
+  | 'su27_flanker'
   | 'tupolev_tu95'
   | 'aim9_missile'
   | 'aim120_missile'
   | 'aircraft_hangar'
   | 'airport_hangar'
   | 'atc_tower'
+  | 'battlefield_bunker'
+  | 'bridge'
+  | 'pine_tree'
   | 'rusted_tank'
   | 'iris_t_sam'
   | 'radar_truck'
@@ -27,7 +37,8 @@ export type ModelKey =
   | 'phalanx_ciws'
   | 'frigate_hull';
 
-export type AircraftModelKey = 'douglas_a26' | 'soviet_plane';
+export type PlayerJetModelKey = 'f16c' | 'fa18f' | 'su33';
+export type AircraftModelKey = PlayerJetModelKey | 'douglas_a26' | 'soviet_plane';
 
 export interface TerrainTextures {
   map: THREE.Texture | null;
@@ -44,14 +55,22 @@ const resolveAssetUrl = (path: string): string =>
   `${import.meta.env.BASE_URL}${path.replace(/^\/+/, '')}`;
 
 const MODEL_PATHS: Record<ModelKey, string> = {
+  f16c: '/models/aircraft/f16c_fighting_falcon.glb',
+  fa18f: '/models/aircraft/fa18f_super_hornet.glb',
+  su33: '/models/aircraft/su33_flanker_d.glb',
   douglas_a26: '/models/aircraft/douglas_a-26_invader.glb',
   soviet_plane: '/models/aircraft/wwii_soviet_plane_with_interior.glb',
-  tupolev_tu95: '/models/aircraft/tupolev_tu-95_bear.glb',
+  mig21_bison: '/models/aircraft/mig21_bison.glb',
+  su27_flanker: '/models/aircraft/su27_flanker.glb',
+  tupolev_tu95: '/models/aircraft/tu95_bear.glb',
   aim9_missile: '/models/weapons/aim-9_missile.glb',
   aim120_missile: '/models/weapons/aim-120_amraam_missile.glb',
   aircraft_hangar: '/models/structures/aircraft_hangar.glb',
   airport_hangar: '/models/structures/airport_hangar.glb',
-  atc_tower: '/models/structures/air_traffic_control_tower.glb',
+  atc_tower: '/models/structures/atc_tower.glb',
+  battlefield_bunker: '/models/structures/battlefield_bunker.glb',
+  bridge: '/models/structures/bridge.glb',
+  pine_tree: '/models/environment/pine_tree.glb',
   rusted_tank: '/models/structures/rusted_tank_storage.glb',
   iris_t_sam: '/models/targets/iris_t_sam.glb',
   radar_truck: '/models/targets/renault_trm_radar_truck.glb',
@@ -127,24 +146,30 @@ export class AssetManager {
 
   constructor() {
     registerSpecGlossPlugin(this.loader);
+    this.loader.setMeshoptDecoder(MeshoptDecoder);
   }
 
   public async preloadAll(onProgress?: (loaded: number, total: number, label: string) => void): Promise<void> {
-    // Only preload game-ready models (skip 400k-600k tri raw scans to keep load fast and 60 FPS)
+    // Preload optimized game-ready models (skipping raw high-poly scans)
     const keysToLoad: ModelKey[] = [
+      'f16c',
+      'fa18f',
+      'su33',
       'douglas_a26',
       'soviet_plane',
+      'mig21_bison',
+      'su27_flanker',
       'tupolev_tu95',
       'aim9_missile',
       'aim120_missile',
       'aircraft_hangar',
       'airport_hangar',
       'atc_tower',
+      'battlefield_bunker',
       'rusted_tank',
       'iris_t_sam',
       'radar_truck',
       'sam_site',
-      'terrain_map',
     ];
     const totalTasks = keysToLoad.length + 1; // +1 for terrain PBR textures
     let completed = 0;
@@ -161,10 +186,16 @@ export class AssetManager {
         });
 
         let finalGroup: THREE.Group = gltf.scene;
-        if (key === 'douglas_a26' || key === 'soviet_plane') {
+        if (key === 'f16c' || key === 'fa18f' || key === 'su33') {
+          finalGroup = this.normalizeFighterJet(gltf.scene, key);
+        } else if (key === 'douglas_a26' || key === 'soviet_plane') {
           finalGroup = this.normalizeAircraft(gltf.scene, key);
+        } else if (key === 'mig21_bison') {
+          finalGroup = this.normalizeEnemyFighterJet(gltf.scene, 15.0);
+        } else if (key === 'su27_flanker') {
+          finalGroup = this.normalizeEnemyFighterJet(gltf.scene, 17.5);
         } else if (key === 'tupolev_tu95') {
-          finalGroup = this.normalizeHeavyBomber(gltf.scene, 30);
+          finalGroup = this.normalizeHeavyBomber(gltf.scene, 34);
         } else if (key === 'aim9_missile' || key === 'aim120_missile') {
           finalGroup = this.normalizeMissile(gltf.scene, key === 'aim120_missile' ? 3.2 : 2.8);
         } else if (key === 'aircraft_hangar') {
@@ -172,7 +203,13 @@ export class AssetManager {
         } else if (key === 'airport_hangar') {
           finalGroup = this.normalizeGroundStructure(gltf.scene, 56, false);
         } else if (key === 'atc_tower') {
-          finalGroup = this.normalizeGroundStructure(gltf.scene, 46, true);
+          finalGroup = this.normalizeGroundStructure(gltf.scene, 48, true);
+        } else if (key === 'battlefield_bunker') {
+          finalGroup = this.normalizeGroundStructure(gltf.scene, 30, false);
+        } else if (key === 'bridge') {
+          finalGroup = this.normalizeGroundStructure(gltf.scene, 130, false);
+        } else if (key === 'pine_tree') {
+          finalGroup = this.normalizeGroundStructure(gltf.scene, 26, true);
         } else if (key === 'rusted_tank') {
           finalGroup = this.normalizeGroundStructure(gltf.scene, 20, false);
         } else if (key === 'iris_t_sam') {
@@ -318,6 +355,165 @@ export class AssetManager {
 
   public getTerrainTextures(): TerrainTextures {
     return this.terrainTextures;
+  }
+
+  /**
+   * Normalizes modern turbine fighter jets (F-16C, F/A-18F, Su-33):
+   * - Aligns nose cleanly to +Z, wings to ±X, top to +Y.
+   * - Auto-detects nose vs tail direction from wing-width asymmetry.
+   * - Attaches dual-layer Afterburner cones (inner orange #FF7A1A + outer blue #3898FF, AdditiveBlending).
+   */
+  private normalizeFighterJet(rawScene: THREE.Group, key: PlayerJetModelKey): THREE.Group {
+    // 1. Strip unwanted Sketchfab stage props & baked-in factory missile rails so our customizable loadouts mount cleanly
+    const toRemove: THREE.Object3D[] = [];
+    rawScene.traverse((obj) => {
+      const nameLower = (obj.name || '').toLowerCase();
+      // Tag landing gear vs retracted gear doors so gear automatically retracts in flight!
+      if (nameLower.includes('landingon')) {
+        obj.userData.isLandingGear = true;
+      } else if (nameLower.includes('landingoff')) {
+        obj.userData.isLandingGearClosed = true;
+        obj.visible = false;
+      }
+      // Remove factory missile rails on F-16C & F/A-18F so player weapon selection customizes under-wing ordnance
+      if (nameLower.includes('rails')) {
+        toRemove.push(obj);
+        return;
+      }
+      // Remove Sketchfab floor disc, baked ground shadow & smoke cylinder on Su-33
+      if (obj instanceof THREE.Mesh && obj.material) {
+        const mats = Array.isArray(obj.material) ? obj.material : [obj.material];
+        const isStageProp = mats.some((m) => {
+          const mn = (m.name || '').toLowerCase();
+          return mn === 'floor' || mn === 'smoke' || mn.includes('shadow');
+        });
+        if (isStageProp) {
+          toRemove.push(obj);
+        }
+      }
+    });
+    for (const obj of toRemove) {
+      obj.parent?.remove(obj);
+    }
+
+    rawScene.updateMatrixWorld(true);
+    const box = new THREE.Box3().setFromObject(rawScene);
+    const size = box.getSize(new THREE.Vector3());
+    const center = box.getCenter(new THREE.Vector3());
+
+    const maxHoriz = Math.max(size.x, size.z, 0.001);
+    const targetLen = key === 'f16c' ? 15.8 : key === 'fa18f' ? 17.4 : 18.8;
+    const scale = targetLen / maxHoriz;
+
+    const inner = new THREE.Group();
+    rawScene.position.sub(center);
+    inner.add(rawScene);
+    inner.scale.setScalar(scale);
+
+    // Align longest horizontal axis along Z
+    if (size.x > size.z) {
+      inner.rotation.y = Math.PI / 2;
+    }
+
+    const wrapper = new THREE.Group();
+    wrapper.name = `normalized_${key}`;
+    wrapper.add(inner);
+    wrapper.updateMatrixWorld(true);
+
+    // Auto-orient nose toward +Z: jet noses are narrow while rear wings/tails are wide
+    const normBox = new THREE.Box3().setFromObject(wrapper);
+    const zMin = normBox.min.z;
+    const zMax = normBox.max.z;
+    const zSpan = Math.max(0.01, zMax - zMin);
+    let frontWidthSum = 0;
+    let frontCount = 0;
+    let backWidthSum = 0;
+    let backCount = 0;
+    const v = new THREE.Vector3();
+
+    wrapper.traverse((child) => {
+      if (!(child instanceof THREE.Mesh) || !child.geometry?.attributes?.position) return;
+      const pos = child.geometry.attributes.position as THREE.BufferAttribute;
+      const step = Math.max(1, Math.floor(pos.count / 1200));
+      for (let i = 0; i < pos.count; i += step) {
+        v.fromBufferAttribute(pos, i).applyMatrix4(child.matrixWorld);
+        const zFrac = (v.z - zMin) / zSpan;
+        if (zFrac > 0.72) {
+          frontWidthSum += Math.abs(v.x);
+          frontCount++;
+        } else if (zFrac < 0.28) {
+          backWidthSum += Math.abs(v.x);
+          backCount++;
+        }
+      }
+    });
+
+    const avgFrontW = frontCount > 0 ? frontWidthSum / frontCount : 0;
+    const avgBackW = backCount > 0 ? backWidthSum / backCount : 0;
+    if (avgFrontW > avgBackW * 1.15) {
+      inner.rotation.y += Math.PI;
+      wrapper.updateMatrixWorld(true);
+    }
+
+    // Rest landing gear / belly cleanly at y = -1.6 so all 3 jets sit consistently on the Hangar floor
+    const groundedBox = new THREE.Box3().setFromObject(wrapper);
+    inner.position.y += -2.55 - groundedBox.min.y;
+    wrapper.updateMatrixWorld(true);
+
+    // Detect exact rear turbine exhaust nozzle center (Y and Z) excluding landing gear vertices!
+    const finalBox = new THREE.Box3().setFromObject(wrapper);
+    const fzSpan = Math.max(0.01, finalBox.max.z - finalBox.min.z);
+    const fySpan = Math.max(0.01, finalBox.max.y - finalBox.min.y);
+    let nozYSum = 0;
+    let nozZMin = Infinity;
+    let nozCount = 0;
+
+    wrapper.traverse((child) => {
+      if (!(child instanceof THREE.Mesh) || !child.geometry?.attributes?.position) return;
+      // Skip landing gear meshes so wheels never bias the exhaust nozzle Y downward
+      let cur: THREE.Object3D | null = child;
+      while (cur) {
+        if (cur.userData?.isLandingGear || cur.userData?.isLandingGearClosed) return;
+        cur = cur.parent;
+      }
+      const pos = child.geometry.attributes.position as THREE.BufferAttribute;
+      for (let i = 0; i < pos.count; i++) {
+        v.fromBufferAttribute(pos, i).applyMatrix4(child.matrixWorld);
+        if (
+          v.z < finalBox.min.z + fzSpan * 0.07 &&
+          Math.abs(v.x) < 1.5 &&
+          v.y > finalBox.min.y + fySpan * 0.22 &&
+          v.y < finalBox.min.y + fySpan * 0.58
+        ) {
+          nozYSum += v.y;
+          if (v.z < nozZMin) nozZMin = v.z;
+          nozCount++;
+        }
+      }
+    });
+
+    const exhaustY = nozCount > 8 ? nozYSum / nozCount + 0.14 : finalBox.min.y + fySpan * 0.4;
+    const exhaustZ = Number.isFinite(nozZMin) ? nozZMin + 0.25 : finalBox.min.z + 0.25;
+    const nozzleOffsets: Array<{ x: number; y: number; r: number }> =
+      key === 'f16c'
+        ? [{ x: 0, y: exhaustY, r: 0.44 }]
+        : key === 'fa18f'
+          ? [
+              { x: -0.46, y: exhaustY, r: 0.36 },
+              { x: 0.46, y: exhaustY, r: 0.36 },
+            ]
+          : [
+              { x: -0.82, y: exhaustY, r: 0.42 },
+              { x: 0.82, y: exhaustY, r: 0.42 },
+            ];
+
+    for (const noz of nozzleOffsets) {
+      const abAssembly = createAfterburnerNozzle(noz.r);
+      abAssembly.position.set(noz.x, noz.y, exhaustZ);
+      wrapper.add(abAssembly);
+    }
+
+    return wrapper;
   }
 
   private normalizeAircraft(rawScene: THREE.Group, key: AircraftModelKey): THREE.Group {
@@ -616,6 +812,52 @@ export class AssetManager {
     scaled.add(rawScene);
     scaled.scale.setScalar(scale);
     wrapper.add(scaled);
+    return wrapper;
+  }
+
+  private normalizeEnemyFighterJet(rawScene: THREE.Group, targetLength: number): THREE.Group {
+    rawScene.updateMatrixWorld(true);
+    const box = new THREE.Box3().setFromObject(rawScene);
+    const size = new THREE.Vector3();
+    const center = new THREE.Vector3();
+    box.getSize(size);
+    box.getCenter(center);
+
+    const maxHoriz = Math.max(size.x, size.z, 0.001);
+    const scale = targetLength / maxHoriz;
+
+    const inner = new THREE.Group();
+    rawScene.position.sub(center);
+    inner.add(rawScene);
+    inner.scale.setScalar(scale);
+
+    // Align longest fuselage axis along Z (wingspan along X)
+    if (size.x > size.z * 1.12) {
+      inner.rotation.y = Math.PI / 2;
+    }
+
+    // Check which Z end has the taller vertical tail fin -> ensure tail is at -Z and nose faces +Z
+    inner.updateMatrixWorld(true);
+    let maxPosZY = -Infinity;
+    let maxNegZY = -Infinity;
+    const v = new THREE.Vector3();
+    inner.traverse((obj) => {
+      if (!(obj instanceof THREE.Mesh) || !obj.geometry?.attributes?.position) return;
+      const pos = obj.geometry.attributes.position as THREE.BufferAttribute;
+      const step = Math.max(1, Math.floor(pos.count / 400));
+      for (let i = 0; i < pos.count; i += step) {
+        v.fromBufferAttribute(pos, i).applyMatrix4(obj.matrixWorld);
+        if (v.z > targetLength * 0.18 && v.y > maxPosZY) maxPosZY = v.y;
+        if (v.z < -targetLength * 0.18 && v.y > maxNegZY) maxNegZY = v.y;
+      }
+    });
+    if (maxPosZY > maxNegZY + 0.35) {
+      inner.rotation.y += Math.PI;
+    }
+
+    const wrapper = new THREE.Group();
+    wrapper.name = 'normalized_enemy_fighter';
+    wrapper.add(inner);
     return wrapper;
   }
 

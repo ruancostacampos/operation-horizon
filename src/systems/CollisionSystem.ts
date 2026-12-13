@@ -52,13 +52,18 @@ export class CollisionSystem {
   private readonly worldCentersB: THREE.Vector3[] = AIRCRAFT_HIT_SPHERES.map(() => new THREE.Vector3());
   private readonly grazeCooldowns = new Map<string, number>();
 
-  public checkTerrain(player: PlayerJet, terrainObjects: THREE.Object3D[]): TerrainCheckResult {
-    this.rayOrigin.set(player.position.x, player.position.y + 40, player.position.z);
-    this.raycaster.set(this.rayOrigin, this.downDir);
-    this.raycaster.far = 4000;
-
+  public checkTerrain(
+    player: PlayerJet,
+    terrainObjects: THREE.Object3D[],
+    getTerrainHeight?: (x: number, z: number) => number
+  ): TerrainCheckResult {
     let groundY = 0;
-    if (terrainObjects.length > 0) {
+    if (getTerrainHeight) {
+      groundY = getTerrainHeight(player.position.x, player.position.z);
+    } else if (terrainObjects.length > 0) {
+      this.rayOrigin.set(player.position.x, player.position.y + 40, player.position.z);
+      this.raycaster.set(this.rayOrigin, this.downDir);
+      this.raycaster.far = 4000;
       const hits = this.raycaster.intersectObjects(terrainObjects, true);
       if (hits.length > 0) {
         groundY = hits[0].point.y;
@@ -112,7 +117,8 @@ export class CollisionSystem {
     particles: ParticleSystem,
     audio: AudioManager,
     onEnemyKilled: (enemy: Entity, weaponName: 'MSL' | 'GUN') => void,
-    onPlayerHit: (damage: number, killed: boolean) => void
+    onPlayerHit: (damage: number, killed: boolean) => void,
+    getTerrainHeight?: (x: number, z: number) => number
   ): void {
     // 1. Missiles vs Enemies (player missiles) & vs Player (enemy missiles)
     for (const missile of weapons.activeMissiles) {
@@ -128,7 +134,7 @@ export class CollisionSystem {
             impacted = true;
             const killed = enemy.takeDamage(missile.damage);
             particles.spawnExplosion(enemy.position, killed ? 1.6 : 0.9);
-            audio.playExplosion(killed ? 1.0 : 0.65);
+            audio.playExplosion(killed ? 1.0 : 0.65, enemy.position);
             if (killed) {
               onEnemyKilled(enemy, 'MSL');
             } else {
@@ -144,7 +150,7 @@ export class CollisionSystem {
           impacted = true;
           const killed = player.takeDamage(missile.damage);
           particles.spawnExplosion(player.position, killed ? 2.1 : 1.1);
-          audio.playExplosion(killed ? 1.2 : 0.85);
+          audio.playExplosion(killed ? 1.2 : 0.85, player.position);
           onPlayerHit(missile.damage, killed);
         }
       }
@@ -155,22 +161,31 @@ export class CollisionSystem {
           if (box.distanceToPoint(missile.mesh.position) <= 2.5) {
             impacted = true;
             particles.spawnExplosion(missile.mesh.position, 1.0);
-            audio.playExplosion(0.75);
+            audio.playExplosion(0.75, missile.mesh.position);
             break;
           }
         }
       }
 
-      // Check missile hitting ground
-      if (!impacted && missile.mesh.position.y < 160 && terrainObjects.length > 0) {
-        this.rayOrigin.set(missile.mesh.position.x, missile.mesh.position.y + 20, missile.mesh.position.z);
-        this.raycaster.set(this.rayOrigin, this.downDir);
-        this.raycaster.far = 30;
-        const hits = this.raycaster.intersectObjects(terrainObjects, true);
-        if (hits.length > 0 && missile.mesh.position.y <= hits[0].point.y + 2.5) {
-          impacted = true;
-          particles.spawnExplosion(missile.mesh.position, 0.9);
-          audio.playExplosion(0.6);
+      // Check missile hitting ground (O(1) height lookup when available — zero CPU raycast!)
+      if (!impacted && missile.mesh.position.y < 680) {
+        if (getTerrainHeight) {
+          const groundY = getTerrainHeight(missile.mesh.position.x, missile.mesh.position.z);
+          if (missile.mesh.position.y <= groundY + 2.5) {
+            impacted = true;
+            particles.spawnExplosion(missile.mesh.position, 0.9);
+            audio.playExplosion(0.6, missile.mesh.position);
+          }
+        } else if (missile.mesh.position.y < 160 && terrainObjects.length > 0) {
+          this.rayOrigin.set(missile.mesh.position.x, missile.mesh.position.y + 20, missile.mesh.position.z);
+          this.raycaster.set(this.rayOrigin, this.downDir);
+          this.raycaster.far = 30;
+          const hits = this.raycaster.intersectObjects(terrainObjects, true);
+          if (hits.length > 0 && missile.mesh.position.y <= hits[0].point.y + 2.5) {
+            impacted = true;
+            particles.spawnExplosion(missile.mesh.position, 0.9);
+            audio.playExplosion(0.6, missile.mesh.position);
+          }
         }
       }
 
@@ -191,7 +206,7 @@ export class CollisionSystem {
           const killed = enemy.takeDamage(bullet.damage);
           if (killed) {
             particles.spawnExplosion(enemy.position, 1.45);
-            audio.playExplosion(0.95);
+            audio.playExplosion(0.95, enemy.position);
             onEnemyKilled(enemy, 'GUN');
           } else {
             particles.spawnHitSpark(bullet.mesh.position);

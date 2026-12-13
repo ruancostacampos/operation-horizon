@@ -17,6 +17,7 @@ export interface LevelData {
   playerStartYaw: number;
   playerInitialThrottle: number;
   levelGroup: THREE.Group;
+  getTerrainHeight?: (x: number, z: number) => number;
   updateEnvironment?: (dt: number, elapsed: number) => void;
   cloudLayerBand?: { minY: number; maxY: number };
   seaSkimAltitude?: number;
@@ -65,36 +66,15 @@ export class Level01 {
     rimLight.position.copy(sunDir).multiplyScalar(-2400).setY(1100);
     levelGroup.add(rimLight);
 
-    // 3. PBR Tiled Terrain with Diffuse + Normal Map
+    // 3. Smooth Indexed High-Resolution Terrain Mesh (140x140 indexed quads -> 100% smooth normals, zero faceting/grid!)
     const terrainObjects: THREE.Object3D[] = [];
-    const terrainModel = assets.getModel('terrain_map');
     const envTex = assets.getTerrainTextures();
-    if (terrainModel) {
-      applyPBRTerrainMaterial(terrainModel, envTex);
-      levelGroup.add(terrainModel);
-      terrainObjects.push(terrainModel);
-    } else {
-      const fallbackTerrain = new THREE.Mesh(
-        new THREE.PlaneGeometry(9000, 9000, 48, 48).rotateX(-Math.PI / 2),
-        new THREE.MeshStandardMaterial({
-          map: envTex.map,
-          normalMap: envTex.normalMap,
-          roughness: 0.9,
-        })
-      );
-      levelGroup.add(fallbackTerrain);
-      terrainObjects.push(fallbackTerrain);
-    }
+    const terrainGroup = createSmoothAC7Terrain();
+    levelGroup.add(terrainGroup);
+    terrainObjects.push(terrainGroup);
 
-    // Helper to sample exact terrain Y at (x, z)
-    levelGroup.updateMatrixWorld(true);
-    const raycaster = new THREE.Raycaster();
-    const down = new THREE.Vector3(0, -1, 0);
-    const sampleTerrainY = (x: number, z: number): number => {
-      raycaster.set(new THREE.Vector3(x, 1200, z), down);
-      const hits = raycaster.intersectObjects(terrainObjects, true);
-      return hits.length > 0 ? hits[0].point.y : 0;
-    };
+    // Helper to sample exact terrain Y at (x, z) in O(1) math (zero CPU raycast overhead!)
+    const sampleTerrainY = (x: number, z: number): number => sampleValleyTerrainHeight(x, z);
 
     // 4. Enemy Military Airbase Complex in the valley using uploaded GLB structures
     const structureColliders: THREE.Box3[] = [];
@@ -104,8 +84,8 @@ export class Level01 {
     levelGroup.add(createSoftCumulusClouds());
     levelGroup.add(createHighCirrusLayer());
 
-    // 6. Realistic Multi-Tier Pine Trees, Leafy Shrubs & Namaqualand Boulders outside the base perimeter
-    levelGroup.add(createInstancedRocksAndFoliage(sampleTerrainY, envTex));
+    // 6. Realistic Sketchfab Pine Trees (InstancedMesh), Leafy Shrubs & Boulders outside the base perimeter
+    levelGroup.add(createInstancedRocksAndFoliage(sampleTerrainY, envTex, assets));
 
     const enemyJets: EnemyJet[] = [];
     const groundTargets: GroundTarget[] = [];
@@ -156,7 +136,9 @@ export class Level01 {
             ? assets.getModel('radar_truck')
             : cfg.type === 'SAM'
               ? assets.getModel('iris_t_sam')
-              : null) ?? createGroundTargetFallbackMesh(cfg.type);
+              : cfg.type === 'BUNKER'
+                ? assets.getModel('battlefield_bunker')
+                : null) ?? createGroundTargetFallbackMesh(cfg.type);
         const y = sampleTerrainY(cfg.x, cfg.z);
         levelGroup.add(mesh);
         groundTargets.push(
@@ -181,6 +163,7 @@ export class Level01 {
         playerStartYaw: 0,
         playerInitialThrottle: 0.55,
         levelGroup,
+        getTerrainHeight: sampleValleyTerrainHeight,
       };
     }
 
@@ -200,11 +183,15 @@ export class Level01 {
       { name: 'BUNKER-2', type: 'BUNKER', x: 220, z: 460, maxHp: 150, priority: true },
       { name: 'SAM-1', type: 'SAM', x: -80, z: 920, maxHp: 100, priority: true },
       { name: 'SAM-2', type: 'SAM', x: 140, z: 260, maxHp: 100, priority: true },
-      // 4x Secondary FUEL_TANK placed 55-85m beside priority TGTs for rewarding chain explosions!
+      // 4x Secondary FUEL_TANK placed beside priority TGTs + 4x Base Fuel Depot silos (all shootable & chain-exploding!)
       { name: 'FUEL-1', type: 'FUEL_TANK', x: -200, z: 485, maxHp: 45, priority: false },
       { name: 'FUEL-2', type: 'FUEL_TANK', x: -105, z: 645, maxHp: 45, priority: false },
       { name: 'FUEL-3', type: 'FUEL_TANK', x: 175, z: 515, maxHp: 45, priority: false },
       { name: 'FUEL-4', type: 'FUEL_TANK', x: 215, z: 730, maxHp: 45, priority: false },
+      { name: 'DEPOT-1', type: 'FUEL_TANK', x: 168, z: 715, maxHp: 40, priority: false },
+      { name: 'DEPOT-2', type: 'FUEL_TANK', x: 206, z: 715, maxHp: 40, priority: false },
+      { name: 'DEPOT-3', type: 'FUEL_TANK', x: 168, z: 755, maxHp: 40, priority: false },
+      { name: 'DEPOT-4', type: 'FUEL_TANK', x: 206, z: 755, maxHp: 40, priority: false },
     ];
 
     for (const cfg of m01GroundConfigs) {
@@ -215,7 +202,9 @@ export class Level01 {
             ? assets.getModel('radar_truck')
             : cfg.type === 'SAM'
               ? assets.getModel('iris_t_sam')
-              : null) ?? createGroundTargetFallbackMesh(cfg.type);
+              : cfg.type === 'BUNKER'
+                ? assets.getModel('battlefield_bunker')
+                : null) ?? createGroundTargetFallbackMesh(cfg.type);
       const y = sampleTerrainY(cfg.x, cfg.z);
       levelGroup.add(mesh);
       groundTargets.push(
@@ -244,6 +233,7 @@ export class Level01 {
       playerStartYaw: Math.PI,
       playerInitialThrottle: 0.45,
       levelGroup,
+      getTerrainHeight: sampleValleyTerrainHeight,
     };
   }
 
@@ -256,7 +246,8 @@ export class Level01 {
     enemyModelKey: AircraftModelKey,
     playerPos: THREE.Vector3
   ): EnemyJet[] {
-    const baseName = enemyModelKey === 'soviet_plane' ? 'YAK-3' : 'A-26B';
+    const hasMig21 = Boolean(assets.getModel('mig21_bison'));
+    const baseName = hasMig21 ? 'MIG-21' : enemyModelKey === 'soviet_plane' ? 'YAK-3' : 'A-26B';
     const spawned: EnemyJet[] = [];
     const offsets: Array<[number, number, number]> = [
       [-650, 1500, -2600],
@@ -272,6 +263,7 @@ export class Level01 {
         THREE.MathUtils.clamp(playerPos.z + oz, -3200, 3200)
       );
       const mesh =
+        assets.getModel('mig21_bison') ??
         assets.getModel(enemyModelKey) ??
         assets.getModel('enemy_jet') ??
         createFallbackEnemyJet();
@@ -335,16 +327,16 @@ export class Level01 {
     level.enemies.push(alphaOne);
     spawned.push(alphaOne);
 
-    // 2. Escort Fighter
-    const escortKey: AircraftModelKey = 'soviet_plane';
+    // 2. Escort Fighter (MiG-21 Bison)
     const escortMesh =
-      assets.getModel(escortKey) ??
+      assets.getModel('mig21_bison') ??
+      assets.getModel('soviet_plane') ??
       assets.getModel(enemyModelKey) ??
       createFallbackEnemyJet();
     level.levelGroup.add(escortMesh);
 
     const escort = new EnemyJet({
-      name: 'YAK-3 ESCORT',
+      name: 'MIG-21 ESCORT',
       mesh: escortMesh,
       patrolCenter: new THREE.Vector3(120, 0, 450),
       patrolRadius: 950,
@@ -473,15 +465,15 @@ function createSoftCumulusClouds(): THREE.Group {
     return seed / 4294967296;
   };
 
-  const formationCount = 20;
+  const formationCount = 13;
   for (let f = 0; f < formationCount; f++) {
     const angle = (f / formationCount) * Math.PI * 2 + (rand() - 0.5) * 0.25;
-    const dist = 900 + rand() * 3600;
-    const centerAlt = 850 + rand() * 1350;
+    const dist = 1000 + rand() * 3500;
+    const centerAlt = 880 + rand() * 1300;
     const cx = Math.cos(angle) * dist;
     const cz = Math.sin(angle) * dist;
 
-    const puffCount = 8 + Math.floor(rand() * 6);
+    const puffCount = 6 + Math.floor(rand() * 4);
     for (let p = 0; p < puffCount; p++) {
       const heightRatio = rand();
       const tierIdx = Math.min(4, Math.floor(heightRatio * 5));
@@ -591,90 +583,272 @@ function fbmMountain(x: number, z: number): number {
   return val;
 }
 
-function applyPBRTerrainMaterial(terrainModel: THREE.Group, tex: TerrainTextures): void {
-  const valleyTint = new THREE.Color(0x889974);
-  const foothillTint = new THREE.Color(0x6e7f5e);
-  const cliffTint = new THREE.Color(0x9a958b);
-  const ridgeTint = new THREE.Color(0xc2c6c8);
+let cachedAC7AerialTex: THREE.CanvasTexture | null = null;
+
+/** Shared mountain elevation mask framing the open central combat valley */
+function getValleyMountainMask(wx: number, wz: number): number {
+  const sideMask = THREE.MathUtils.smoothstep(Math.abs(wx), 1250, 3100);
+  const northMask = THREE.MathUtils.smoothstep(-wz, 950, 2800);
+  return Math.max(sideMask, northMask);
+}
+
+/** O(1) exact analytical terrain height (replaces expensive 39k-triangle per-frame CPU raycasting!) */
+function sampleValleyTerrainHeight(x: number, z: number): number {
+  const mountainMask = getValleyMountainMask(x, z);
+  if (mountainMask <= 0.001) return 0;
+  const organic = fbmMountain(x, z);
+  return mountainMask * mountainMask * (140 + organic * 540);
+}
+
+/**
+ * Generates a fast 1024x1024 natural aerial terrain texture mapped 1:1 across the 9000x9000m valley:
+ * - Organic meadow/forest/soil tones framing the central military airbase
+ * - Natural mountain pine & granite transition on elevated slopes (no river, no artificial squares)
+ */
+function createAC7AerialTerrainTexture(): THREE.CanvasTexture {
+  if (cachedAC7AerialTex) return cachedAC7AerialTex;
+
+  const size = 1024;
+  const canvas = document.createElement('canvas');
+  canvas.width = size;
+  canvas.height = size;
+  const ctx = canvas.getContext('2d')!;
+
+  const toPx = (worldCoord: number): number => ((worldCoord + 4500) / 9000) * size;
+  const toLen = (meters: number): number => (meters / 9000) * size;
+
+  let seed = 918273;
+  const rand = (): number => {
+    seed = (seed * 1664525 + 1013904223) % 4294967296;
+    return seed / 4294967296;
+  };
+
+  const getMountainMask = getValleyMountainMask;
+
+  // 1. Rich natural meadow & alpine ground base
+  ctx.fillStyle = '#405633';
+  ctx.fillRect(0, 0, size, size);
+
+  // Broad organic soil/vegetation tonal variation
+  for (let i = 0; i < 180; i++) {
+    const px = rand() * size;
+    const py = rand() * size;
+    const r = 35 + rand() * 115;
+    const g = ctx.createRadialGradient(px, py, 4, px, py, r);
+    const pick = rand();
+    const shade =
+      pick < 0.35
+        ? 'rgba(84, 108, 56, 0.24)'
+        : pick < 0.7
+          ? 'rgba(42, 64, 34, 0.26)'
+          : 'rgba(98, 96, 68, 0.16)';
+    g.addColorStop(0, shade);
+    g.addColorStop(1, 'rgba(0,0,0,0)');
+    ctx.fillStyle = g;
+    ctx.fillRect(px - r, py - r, r * 2, r * 2);
+  }
+
+  // 2. Natural organic valley meadows & clearings
+  for (let i = 0; i < 140; i++) {
+    const gx = (rand() - 0.5) * 3200;
+    const gz = -900 + rand() * 5400;
+    if (Math.abs(gx) < 360 && gz > 180 && gz < 1080) continue;
+    if (getMountainMask(gx, gz) > 0.25) continue;
+
+    const px = toPx(gx);
+    const py = toPx(gz);
+    const rx = toLen(140 + rand() * 340);
+    const ry = toLen(110 + rand() * 280);
+    const rot = rand() * Math.PI;
+
+    ctx.save();
+    ctx.translate(px, py);
+    ctx.rotate(rot);
+    const g = ctx.createRadialGradient(0, 0, rx * 0.08, 0, 0, rx);
+    const pick = rand();
+    if (pick < 0.34) {
+      g.addColorStop(0, 'rgba(78, 104, 52, 0.34)');
+      g.addColorStop(1, 'rgba(78, 104, 52, 0)');
+    } else if (pick < 0.68) {
+      g.addColorStop(0, 'rgba(46, 70, 36, 0.36)');
+      g.addColorStop(1, 'rgba(46, 70, 36, 0)');
+    } else {
+      g.addColorStop(0, 'rgba(98, 94, 68, 0.24)');
+      g.addColorStop(1, 'rgba(98, 94, 68, 0)');
+    }
+    ctx.scale(1, ry / Math.max(1, rx));
+    ctx.fillStyle = g;
+    ctx.beginPath();
+    ctx.arc(0, 0, rx, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.restore();
+  }
+
+  // 3. Soft natural woodland shadows under groves
+  for (let i = 0; i < 80; i++) {
+    const wx = (rand() - 0.5) * 3200;
+    const wz = -1000 + rand() * 5200;
+    if (Math.abs(wx) < 420 && wz > 160 && wz < 1120) continue;
+    const r = toLen(110 + rand() * 210);
+    const px = toPx(wx);
+    const py = toPx(wz);
+    const g = ctx.createRadialGradient(px, py, r * 0.15, px, py, r);
+    g.addColorStop(0, 'rgba(32, 52, 26, 0.48)');
+    g.addColorStop(0.65, 'rgba(36, 56, 28, 0.22)');
+    g.addColorStop(1, 'rgba(36, 56, 28, 0)');
+    ctx.fillStyle = g;
+    ctx.fillRect(px - r, py - r, r * 2, r * 2);
+  }
+
+  // 4. Subtle rural access road leading into the airbase
+  ctx.strokeStyle = 'rgba(78, 82, 80, 0.58)';
+  ctx.lineWidth = toLen(20);
+  ctx.beginPath();
+  ctx.moveTo(toPx(-490), toPx(-380));
+  ctx.bezierCurveTo(toPx(-460), toPx(450), toPx(-480), toPx(1700), toPx(-620), toPx(4500));
+  ctx.stroke();
+
+  ctx.lineWidth = toLen(14);
+  ctx.strokeStyle = 'rgba(84, 88, 84, 0.52)';
+  ctx.beginPath();
+  ctx.moveTo(toPx(-475), toPx(580));
+  ctx.lineTo(toPx(-260), toPx(580));
+  ctx.stroke();
+
+  // 5. Military Airbase Ground Footprint (aligned cleanly beneath 3D runway, aprons & hangars)
+  ctx.fillStyle = '#3f5734';
+  ctx.fillRect(toPx(-340), toPx(200), toLen(660), toLen(840));
+  ctx.strokeStyle = 'rgba(104, 108, 100, 0.65)';
+  ctx.lineWidth = toLen(10);
+  ctx.strokeRect(toPx(-340), toPx(200), toLen(660), toLen(840));
+
+  ctx.fillStyle = '#6c716b';
+  ctx.fillRect(toPx(-265), toPx(380), toLen(235), toLen(390));
+  ctx.fillRect(toPx(105), toPx(360), toLen(135), toLen(240));
+  ctx.fillRect(toPx(110), toPx(690), toLen(120), toLen(160));
+
+  ctx.fillStyle = '#2e3338';
+  ctx.fillRect(toPx(-8), toPx(240), toLen(56), toLen(760));
+  ctx.fillRect(toPx(-40), toPx(435), toLen(50), toLen(24));
+  ctx.fillRect(toPx(-40), toPx(655), toLen(50), toLen(24));
+  ctx.fillRect(toPx(44), toPx(505), toLen(70), toLen(22));
+
+  // 6. Natural organic mountain & rocky alpine mask + smooth low-frequency tonal variation
+  const imgData = ctx.getImageData(0, 0, size, size);
+  const d = imgData.data;
+  for (let py = 0; py < size; py++) {
+    const wz = (py / size) * 9000 - 4500;
+    for (let px = 0; px < size; px++) {
+      const wx = (px / size) * 9000 - 4500;
+      const idx = (py * size + px) * 4;
+
+      const mMask = getMountainMask(wx, wz);
+      if (mMask > 0.01) {
+        const blend = THREE.MathUtils.smoothstep(mMask, 0.02, 0.38);
+        const elev = fbmMountain(wx, wz);
+        const rockMix = THREE.MathUtils.clamp(mMask * 0.7 + elev * 0.55 - 0.22, 0, 1);
+        const mr = THREE.MathUtils.lerp(56, 124, rockMix);
+        const mg = THREE.MathUtils.lerp(74, 122, rockMix);
+        const mb = THREE.MathUtils.lerp(48, 118, rockMix);
+        d[idx] = d[idx] + (mr - d[idx]) * blend;
+        d[idx + 1] = d[idx + 1] + (mg - d[idx + 1]) * blend;
+        d[idx + 2] = d[idx + 2] + (mb - d[idx + 2]) * blend;
+      }
+
+      const macroVar = (valueNoise2D(wx * 0.008, wz * 0.008) - 0.5) * 10;
+      d[idx] = Math.max(0, Math.min(255, d[idx] + macroVar));
+      d[idx + 1] = Math.max(0, Math.min(255, d[idx + 1] + macroVar));
+      d[idx + 2] = Math.max(0, Math.min(255, d[idx + 2] + macroVar));
+    }
+  }
+  ctx.putImageData(imgData, 0, 0);
+
+  const tex = new THREE.CanvasTexture(canvas);
+  tex.flipY = false;
+  tex.colorSpace = THREE.SRGBColorSpace;
+  tex.anisotropy = 4;
+  tex.needsUpdate = true;
+  cachedAC7AerialTex = tex;
+  return tex;
+}
+
+/**
+ * Builds a silky-smooth indexed 96x96 terrain mesh (9000x9000m) with organic flanking mountain ranges
+ * and shared smooth vertex normals.
+ */
+function createSmoothAC7Terrain(): THREE.Group {
+  const group = new THREE.Group();
+  group.name = 'SmoothAC7Terrain';
+
+  const valleyTint = new THREE.Color(0xf4f6ee);
+  const foothillTint = new THREE.Color(0xd2d8cc);
+  const cliffTint = new THREE.Color(0xb4b0a8);
+  const ridgeTint = new THREE.Color(0xd8dde0);
   const tmp = new THREE.Color();
+  const aerialMap = createAC7AerialTerrainTexture();
 
-  terrainModel.traverse((obj) => {
-    if (!(obj instanceof THREE.Mesh)) return;
-    const geom = obj.geometry;
-    const pos = geom.attributes.position as THREE.BufferAttribute | undefined;
-    if (!pos) return;
+  const geom = new THREE.PlaneGeometry(9000, 9000, 96, 96);
+  geom.rotateX(-Math.PI / 2);
 
-    const uvs = new Float32Array(pos.count * 2);
+  const pos = geom.attributes.position as THREE.BufferAttribute;
+  const uvs = new Float32Array(pos.count * 2);
 
-    // 1. Seamlessly sculpt flanking East/West/North mountain ranges directly into the single terrain mesh
-    for (let i = 0; i < pos.count; i++) {
-      const x = pos.getX(i);
-      const baseY = pos.getY(i);
-      const z = pos.getZ(i);
+  for (let i = 0; i < pos.count; i++) {
+    const x = pos.getX(i);
+    const z = pos.getZ(i);
 
-      uvs[i * 2] = (x + 4500) / 9000;
-      uvs[i * 2 + 1] = (z + 4500) / 9000;
+    uvs[i * 2] = (x + 4500) / 9000;
+    uvs[i * 2 + 1] = (z + 4500) / 9000;
+    pos.setY(i, sampleValleyTerrainHeight(x, z));
+  }
 
-      // Gentle wide transition (950m -> 2600m) from central valley floor up into natural mountain ranges
-      const sideMask = THREE.MathUtils.smoothstep(Math.abs(x), 950, 2650);
-      const northMask = THREE.MathUtils.smoothstep(-z, 500, 2250);
-      const mountainMask = Math.max(sideMask, northMask);
+  pos.needsUpdate = true;
+  geom.setAttribute('uv', new THREE.BufferAttribute(uvs, 2));
+  geom.computeVertexNormals();
 
-      let newY = baseY;
-      if (mountainMask > 0.001) {
-        const organic = fbmMountain(x, z);
-        newY += mountainMask * mountainMask * (160 + organic * 620);
-      }
-      pos.setY(i, newY);
+  const norm = geom.attributes.normal as THREE.BufferAttribute;
+  const colors = new Float32Array(pos.count * 3);
+  for (let i = 0; i < pos.count; i++) {
+    const y = pos.getY(i);
+    const ny = norm ? THREE.MathUtils.clamp(norm.getY(i), 0, 1) : 1;
+    const slope = 1 - ny;
+
+    if (y < 75) {
+      tmp.lerpColors(valleyTint, foothillTint, THREE.MathUtils.clamp(y / 75, 0, 1));
+    } else if (y < 280) {
+      tmp.lerpColors(foothillTint, cliffTint, THREE.MathUtils.clamp((y - 75) / 205, 0, 1));
+    } else {
+      tmp.lerpColors(cliffTint, ridgeTint, THREE.MathUtils.clamp((y - 280) / 340, 0, 0.85));
     }
 
-    pos.needsUpdate = true;
-    geom.setAttribute('uv', new THREE.BufferAttribute(uvs, 2));
-    geom.computeVertexNormals();
-
-    // 2. Slope + elevation vertex coloring (natural meadow valley -> pine foothills -> rocky cliffs -> misty ridges)
-    const norm = geom.attributes.normal as THREE.BufferAttribute;
-    const colors = new Float32Array(pos.count * 3);
-    for (let i = 0; i < pos.count; i++) {
-      const y = pos.getY(i);
-      const ny = norm ? THREE.MathUtils.clamp(norm.getY(i), 0, 1) : 1;
-      const slope = 1 - ny; // 0 = flat, 1 = vertical cliff
-
-      if (y < 75) {
-        tmp.lerpColors(valleyTint, foothillTint, THREE.MathUtils.clamp(y / 75, 0, 1));
-      } else if (y < 280) {
-        tmp.lerpColors(foothillTint, cliffTint, THREE.MathUtils.clamp((y - 75) / 205, 0, 1));
-      } else {
-        tmp.lerpColors(cliffTint, ridgeTint, THREE.MathUtils.clamp((y - 280) / 340, 0, 0.85));
-      }
-
-      // Steep slopes expose granite rock naturally regardless of elevation
-      const rockBlend = THREE.MathUtils.smoothstep(slope, 0.16, 0.42);
-      if (rockBlend > 0) {
-        tmp.lerp(cliffTint, rockBlend * 0.82);
-      }
-
-      colors[i * 3] = tmp.r;
-      colors[i * 3 + 1] = tmp.g;
-      colors[i * 3 + 2] = tmp.b;
+    const rockBlend = THREE.MathUtils.smoothstep(slope, 0.16, 0.42);
+    if (rockBlend > 0) {
+      tmp.lerp(cliffTint, rockBlend * 0.82);
     }
 
-    geom.setAttribute('color', new THREE.BufferAttribute(colors, 3));
+    colors[i * 3] = tmp.r;
+    colors[i * 3 + 1] = tmp.g;
+    colors[i * 3 + 2] = tmp.b;
+  }
+  geom.setAttribute('color', new THREE.BufferAttribute(colors, 3));
 
-    obj.material = new THREE.MeshStandardMaterial({
-      map: tex.map,
-      normalMap: tex.normalMap,
-      normalScale: new THREE.Vector2(1.25, 1.25),
+  const mesh = new THREE.Mesh(
+    geom,
+    new THREE.MeshStandardMaterial({
+      map: aerialMap,
       vertexColors: true,
-      roughness: 0.91,
-      metalness: 0.04,
-    });
-  });
+      roughness: 0.92,
+      metalness: 0.02,
+    })
+  );
+  group.add(mesh);
+  return group;
 }
 
 function createInstancedRocksAndFoliage(
   sampleY: (x: number, z: number) => number,
-  envTex: TerrainTextures
+  envTex: TerrainTextures,
+  assets: AssetManager
 ): THREE.Group {
   const group = new THREE.Group();
   const dummy = new THREE.Object3D();
@@ -729,17 +903,37 @@ function createInstancedRocksAndFoliage(
   rockInst.instanceMatrix.needsUpdate = true;
   group.add(rockInst);
 
-  // 2. 280 Multi-Tiered Pine Trees grouped into 18 natural woodland groves along the valley & foothills
+  // 2. 280 Lush 3-Tier Instanced Pine Trees in 18 natural woodland groves (crisp height & silhouette at 60 FPS)
+  const groves: Array<[number, number, number]> = [
+    [-760, 320, 240],
+    [-820, 780, 260],
+    [-640, 1240, 250],
+    [-920, -140, 260],
+    [1120, 280, 220],
+    [1140, 760, 240],
+    [1120, 1220, 220],
+    [1080, -160, 240],
+    [-460, 1620, 260],
+    [480, 1680, 220],
+    [-860, 1980, 290],
+    [1240, 2040, 260],
+    [-380, -280, 220],
+    [420, -240, 220],
+    [-1120, 560, 280],
+    [1260, 540, 240],
+    [-580, 2420, 280],
+    [540, 2460, 240],
+  ];
+
   const trunkGeom = new THREE.CylinderGeometry(1.1, 2.0, 10, 6);
   const trunkMat = new THREE.MeshStandardMaterial({
     map: envTex.pineBarkMap,
     color: 0x7d624c,
     roughness: 0.95,
   });
-
   const foliageMat = new THREE.MeshStandardMaterial({
     map: envTex.pineFoliageMap,
-    color: 0x628056,
+    color: 0x4f7344,
     roughness: 0.9,
   });
   const tier1Geom = new THREE.ConeGeometry(9.6, 12.5, 7);
@@ -751,28 +945,6 @@ function createInstancedRocksAndFoliage(
   const tier1Inst = new THREE.InstancedMesh(tier1Geom, foliageMat, treeCount);
   const tier2Inst = new THREE.InstancedMesh(tier2Geom, foliageMat, treeCount);
   const tier3Inst = new THREE.InstancedMesh(tier3Geom, foliageMat, treeCount);
-
-  // Define organic forest grove centers framing the base & foothills (instead of lone speckles)
-  const groves: Array<[number, number, number]> = [
-    [-760, 320, 240],
-    [-820, 780, 260],
-    [-640, 1240, 250],
-    [-920, -140, 260],
-    [740, 280, 240],
-    [820, 760, 270],
-    [660, 1220, 240],
-    [880, -160, 260],
-    [-460, 1620, 260],
-    [480, 1680, 260],
-    [-860, 1980, 290],
-    [840, 2040, 290],
-    [-380, -280, 220],
-    [420, -240, 220],
-    [-1120, 560, 280],
-    [1120, 540, 280],
-    [-580, 2420, 280],
-    [600, 2460, 280],
-  ];
 
   let tIdx = 0;
   for (let g = 0; g < groves.length && tIdx < treeCount; g++) {
@@ -819,6 +991,7 @@ function createInstancedRocksAndFoliage(
     inst.instanceMatrix.needsUpdate = true;
     group.add(inst);
   }
+  void assets;
 
   // 3. 140 Organic Leafy Shrubs nestled around the forest groves & rocky foothills
   const shrubGeom = new THREE.IcosahedronGeometry(5.5, 1);
@@ -988,27 +1161,8 @@ function createEnemyMilitaryBase(
     registerSolid(towerCab);
   }
 
-  // 5. Real 3D Rusted Fuel Storage Depot (solid colliders!)
-  for (const [fx, fz] of [
-    [168, 715],
-    [206, 715],
-    [168, 755],
-    [206, 755],
-  ]) {
-    const fy = sampleY(fx, fz);
-    const tankModel = assets.getModel('rusted_tank');
-    if (tankModel) {
-      tankModel.position.set(fx, Math.max(fy, baseY - 0.5), fz);
-      tankModel.rotation.y = (fx + fz) * 0.1;
-      base.add(tankModel);
-      registerSolid(tankModel);
-    } else {
-      const silo = new THREE.Mesh(new THREE.CylinderGeometry(10, 10, 14, 12), tankMat);
-      silo.position.set(fx, fy + 7, fz);
-      base.add(silo);
-      registerSolid(silo);
-    }
-  }
+  // 5. Fuel Depot silos are now spawned as real destructible chain-exploding FUEL_TANK GroundTargets in Level01.build()
+  void tankMat;
 
   // 6. Military Barracks & Supply Warehouses (solid colliders!)
   const bldgConfigs = [

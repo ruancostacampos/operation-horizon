@@ -456,6 +456,21 @@ body.in-flight * {
   filter: drop-shadow(0 0 5px rgba(46, 230, 88, 0.75));
 }
 
+/* AC7 Curved Red Gradient Directional Missile Threat Arc */
+.hud-threat-arc {
+  position: absolute;
+  left: 50%;
+  top: 50%;
+  width: 320px;
+  height: 320px;
+  transform: translate(-50%, -50%);
+  transform-origin: center center;
+  pointer-events: none;
+  overflow: visible;
+  filter: drop-shadow(0 0 8px rgba(255, 56, 56, 0.9));
+  will-change: transform, opacity;
+}
+
 .reticle-fpv {
   stroke: #AEFFBC;
   fill: #AEFFBC;
@@ -594,7 +609,7 @@ body.in-flight * {
 
 .ac7-pentagon-wrap {
   position: relative;
-  width: 104px;
+  width: 106px;
   height: 34px;
   display: flex;
   align-items: center;
@@ -608,11 +623,11 @@ body.in-flight * {
 }
 
 .ac7-pentagon-wrap.left-pointer {
-  padding-right: 12px;
+  padding-left: 12px;
 }
 
 .ac7-pentagon-wrap.right-pointer {
-  padding-left: 12px;
+  padding-right: 12px;
 }
 
 .ac7-pentagon-svg {
@@ -622,7 +637,7 @@ body.in-flight * {
   height: 100%;
   fill: transparent;
   stroke: #AEFFBC;
-  stroke-width: 1.2;
+  stroke-width: 1;
   filter: drop-shadow(0 0 5px rgba(46, 230, 88, 0.75));
 }
 
@@ -750,6 +765,48 @@ body.in-flight * {
   text-shadow: var(--glow-amber);
 }
 
+/* Indicador Flutuante de Troca de Arma sobre a aeronave (1.2s) */
+.hud-weapon-switch-badge {
+  position: absolute;
+  top: 59%;
+  left: 50%;
+  transform: translate(-50%, -50%);
+  font-family: var(--font-title);
+  font-size: 17px;
+  font-weight: 600;
+  letter-spacing: 0.2em;
+  white-space: nowrap;
+  color: #AEFFBC;
+  text-shadow:
+    0 0 4px rgba(8, 38, 15, 0.95),
+    0 0 10px rgba(46, 230, 88, 0.85),
+    0 0 20px rgba(20, 180, 55, 0.45);
+  pointer-events: none;
+}
+
+.hud-weapon-switch-badge.pop {
+  animation: weapon-switch-pop 1.2s ease-out forwards;
+}
+
+@keyframes weapon-switch-pop {
+  0% {
+    opacity: 0;
+    transform: translate(-50%, -35%) scale(0.94);
+  }
+  14% {
+    opacity: 1;
+    transform: translate(-50%, -50%) scale(1.02);
+  }
+  78% {
+    opacity: 1;
+    transform: translate(-50%, -50%) scale(1);
+  }
+  100% {
+    opacity: 0;
+    transform: translate(-50%, -62%) scale(0.98);
+  }
+}
+
 /* 7. Tactical Radar (Inferior Esquerdo — Radar Quadrado AC7 Limpo e Proporcional) */
 .ac-radar-module {
   position: absolute;
@@ -772,6 +829,14 @@ body.in-flight * {
   box-shadow:
     0 0 8px rgba(78, 240, 92, 0.28),
     inset 0 0 24px rgba(78, 240, 92, 0.16);
+  transition: border-color 0.12s, box-shadow 0.12s;
+}
+
+.ac-radar-module.threat-alert .ac7-radar-screen {
+  border-color: #FF3838;
+  box-shadow:
+    0 0 14px rgba(255, 56, 56, 0.72),
+    inset 0 0 26px rgba(255, 56, 56, 0.28);
 }
 
 /* 8. Weapons Status & Aircraft Silhouette (Inferior Direito — Full HD 1920x1080 AC7) */
@@ -809,8 +874,18 @@ body.in-flight * {
 
 .ac7-wpn-row.active-wpn .ac7-wpn-name,
 .ac7-wpn-row.active-wpn .ac7-wpn-val {
-  color: var(--ac-amber);
-  text-shadow: var(--glow-amber);
+  color: #AEFFBC;
+  text-shadow:
+    0 0 3px rgba(8, 38, 15, 0.95),
+    0 0 10px rgba(80, 255, 120, 0.95),
+    0 0 18px rgba(46, 230, 88, 0.55);
+}
+
+.wpn-cursor {
+  display: inline-block;
+  width: 14px;
+  color: #AEFFBC;
+  font-weight: 600;
 }
 
 .ac7-aircraft-status {
@@ -818,7 +893,34 @@ body.in-flight * {
   display: flex;
   align-items: center;
   justify-content: center;
-  gap: 14px;
+  gap: 10px;
+}
+
+.ac7-hardpoint-unit {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+}
+
+.ac7-charge-track {
+  width: 3px;
+  height: 58px;
+  background: rgba(174, 255, 188, 0.14);
+  border: 1px solid rgba(174, 255, 188, 0.35);
+  display: flex;
+  align-items: flex-end;
+  overflow: hidden;
+}
+
+.ac7-charge-fill {
+  width: 100%;
+  background: rgba(174, 255, 188, 0.65);
+  transition: height 0.06s linear;
+}
+
+.ac7-charge-fill.ready {
+  background: #AEFFBC;
+  box-shadow: 0 0 6px rgba(72, 255, 118, 0.9);
 }
 
 .ac7-plane-svg {
@@ -826,20 +928,36 @@ body.in-flight * {
   stroke: #AEFFBC;
   stroke-width: 1.2;
   filter: drop-shadow(0 0 5px rgba(46, 230, 88, 0.75));
-  transition: stroke 0.2s, fill 0.2s;
+  transition: stroke 0.15s, fill 0.15s, filter 0.15s;
+}
+
+.ac7-plane-svg.threat-alert {
+  stroke: #FF3838 !important;
+  fill: rgba(255, 56, 56, 0.28) !important;
+  filter: drop-shadow(0 0 8px rgba(255, 56, 56, 0.92));
 }
 
 .ac7-msl-svg {
-  fill: rgba(120, 255, 145, 0.06);
-  stroke: rgba(174, 255, 188, 0.35);
-  stroke-width: 1.2;
+  overflow: visible;
 }
 
-.ac7-msl-svg.ready {
-  fill: rgba(120, 255, 145, 0.16);
+.ac7-msl-svg .msl-outline {
+  fill: transparent;
+  stroke: rgba(174, 255, 188, 0.42);
+  stroke-width: 1.1;
+}
+
+.ac7-msl-svg .msl-fill-rect {
+  fill: rgba(174, 255, 188, 0.34);
+}
+
+.ac7-msl-svg.ready .msl-outline {
   stroke: #AEFFBC;
-  stroke-width: 1.2;
-  filter: drop-shadow(0 0 5px rgba(46, 230, 88, 0.75));
+  filter: drop-shadow(0 0 5px rgba(46, 230, 88, 0.8));
+}
+
+.ac7-msl-svg.ready .msl-fill-rect {
+  fill: rgba(140, 255, 165, 0.48);
 }
 
 .ac7-target-footer {
@@ -852,7 +970,7 @@ body.in-flight * {
   text-shadow: var(--glow-cyan);
 }
 
-/* 9. Target Identification (Marcadores 3D -> 2D com Cantos Vetoriais) */
+/* 9. Target Identification (AC7 20x20px Boxes, 45° Red Lock Diamond, Multi-Lock ◆ & Off-Screen Arrows) */
 #hud-markers-layer {
   position: absolute;
   inset: 0;
@@ -865,124 +983,203 @@ body.in-flight * {
   left: 0;
   width: 0;
   height: 0;
-  color: var(--ac-cyan);
-  filter: drop-shadow(0 1px 2px rgba(3, 12, 20, 0.95));
+  color: #AEFFBC;
   will-change: transform;
 }
 
+/* Passive radar target: crisp hollow 20x20px square (1px solid #AEFFBC) */
 .hud-marker .marker-shape {
   position: absolute;
   left: 0;
   top: 0;
-  width: 28px;
-  height: 28px;
+  width: 20px;
+  height: 20px;
   transform: translate(-50%, -50%);
-  border: 1px solid var(--ac-cyan);
-  box-shadow: 0 0 5px rgba(94, 255, 110, 0.48);
+  border: 1px solid #AEFFBC;
+  background: transparent;
+  box-shadow: 0 0 5px rgba(46, 230, 88, 0.55);
 }
 
-.hud-marker.ground {
-  color: var(--ac-green);
-}
-
-.hud-marker.ground .marker-shape {
-  width: 22px;
-  height: 22px;
-  border-color: var(--ac-green);
+/* Inner 45-degree diamond (hidden until LOCKED) */
+.hud-marker .marker-lock-diamond {
+  display: none;
+  position: absolute;
+  left: 50%;
+  top: 50%;
+  width: 13px;
+  height: 13px;
   transform: translate(-50%, -50%) rotate(45deg);
-  box-shadow: 0 0 5px rgba(77, 245, 94, 0.48);
+  border: 1px solid #FF3838;
+  box-shadow: 0 0 6px rgba(255, 56, 56, 0.85);
 }
 
-.hud-marker.selected {
-  color: var(--ac-amber);
-}
-
-#hud-layer .hud-marker.selected .marker-label,
-#hud-layer .hud-marker.selected .marker-dist {
-  color: var(--ac-amber);
-  text-shadow: var(--glow-amber);
-}
-
-.hud-marker.selected .marker-shape {
-  border-color: var(--ac-amber);
-  box-shadow: 0 0 7px rgba(243, 198, 106, 0.65);
-}
-
-.hud-marker.locked {
-  color: var(--ac-red);
-}
-
-#hud-layer .hud-marker.locked .marker-label,
-#hud-layer .hud-marker.locked .marker-dist,
-#hud-layer .ac-target-readout.locked {
-  color: #FF4252;
-  text-shadow: var(--glow-red);
-}
-
-.hud-marker.locked .marker-shape {
-  border-color: var(--ac-red);
-  box-shadow: 0 0 8px rgba(255, 84, 120, 0.78);
-  animation: pulse-lock 0.28s infinite alternate;
-}
-
-.hud-marker.offscreen .marker-shape {
-  border-style: dashed;
-  opacity: 0.85;
-}
-
-.hud-marker .marker-label {
+/* TGT tag above box when locked / priority */
+.hud-marker .marker-tgt-tag {
   display: none;
   position: absolute;
   left: 0;
-  top: 19px;
+  top: -24px;
   transform: translateX(-50%);
   font-family: var(--font-title);
   font-size: 11px;
   font-weight: 600;
+  letter-spacing: 0.12em;
   white-space: nowrap;
-  letter-spacing: 0.1em;
+  color: #AEFFBC;
+  text-shadow:
+    0 0 3px rgba(8, 38, 15, 0.9),
+    0 0 8px rgba(46, 230, 88, 0.75);
+}
+
+/* Right-side stacked telemetry: distance in meters + target name */
+.hud-marker .marker-info {
+  display: none;
+  position: absolute;
+  left: 15px;
+  top: 0;
+  transform: translateY(-50%);
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 1px;
+  line-height: 1.1;
+  pointer-events: none;
+}
+
+.hud-marker.in-radar .marker-info {
+  display: flex;
+  opacity: 0.76;
+}
+
+.hud-marker.selected .marker-info,
+.hud-marker.locked .marker-info {
+  display: flex;
+  opacity: 1;
 }
 
 .hud-marker .marker-dist {
+  font-family: var(--font-tech);
+  font-size: 10.5px;
+  font-weight: 500;
+  letter-spacing: 0.06em;
+  white-space: nowrap;
+}
+
+.hud-marker .marker-label {
+  font-family: var(--font-title);
+  font-size: 11px;
+  font-weight: 600;
+  letter-spacing: 0.08em;
+  white-space: nowrap;
+}
+
+/* Multi-lock solid green diamonds (◆) aligned horizontally below box (2AAM / 4AAM / 4AGM) */
+.hud-marker .marker-multilock-row {
   display: none;
   position: absolute;
   left: 0;
-  top: -30px;
+  top: 15px;
   transform: translateX(-50%);
-  font-family: var(--font-tech);
-  font-size: 10.5px;
-  color: var(--ac-white);
-  white-space: nowrap;
-  opacity: 0.95;
+  flex-direction: row;
+  align-items: center;
+  gap: 3px;
+  pointer-events: none;
 }
 
-/* Exibir texto (distância acima + nome abaixo) APENAS no alvo selecionado ou travado */
-.hud-marker.selected .marker-label,
-.hud-marker.selected .marker-dist,
-.hud-marker.locked .marker-label,
-.hud-marker.locked .marker-dist {
+.hud-marker .multilock-diamond {
+  font-size: 10px;
+  line-height: 1;
+  color: #46FF7A;
+  text-shadow:
+    0 0 3px rgba(4, 30, 10, 0.95),
+    0 0 7px rgba(46, 255, 100, 0.9);
+}
+
+/* Selected target (not yet locked): crisp bright green with slightly stronger glow */
+.hud-marker.selected .marker-shape {
+  border-color: #AEFFBC;
+  box-shadow: 0 0 9px rgba(72, 255, 118, 0.85);
+}
+
+/* Active Lock (LOCKED): square + 45° inner diamond BOTH pulsing red (#FF3838) + red TGT above */
+.hud-marker.locked {
+  color: #FF3838;
+}
+
+#hud-layer .hud-marker.locked .marker-label,
+#hud-layer .hud-marker.locked .marker-dist,
+#hud-layer .hud-marker.locked .marker-tgt-tag,
+#hud-layer .ac-target-readout.locked {
+  color: #FF3838;
+  text-shadow:
+    0 0 3px rgba(32, 4, 8, 0.92),
+    0 0 9px rgba(255, 56, 56, 0.88),
+    0 0 16px rgba(255, 40, 40, 0.45);
+}
+
+.hud-marker.locked .marker-shape {
+  border-color: #FF3838;
+  box-shadow: 0 0 9px rgba(255, 56, 56, 0.88);
+  animation: pulse-lock 0.28s infinite alternate;
+}
+
+.hud-marker.locked .marker-lock-diamond {
   display: block;
+}
+
+/* Off-screen screen-edge triangular arrows + NEXT label on selected target */
+.hud-marker .marker-offscreen-arrow,
+.hud-marker .marker-offscreen-next {
+  display: none;
+}
+
+.hud-marker.offscreen .marker-shape,
+.hud-marker.offscreen .marker-info,
+.hud-marker.offscreen .marker-tgt-tag,
+.hud-marker.offscreen .marker-multilock-row {
+  display: none !important;
+}
+
+.hud-marker.offscreen .marker-offscreen-arrow {
+  display: block;
+  position: absolute;
+  left: 0;
+  top: 0;
+  width: 14px;
+  height: 14px;
+  fill: rgba(174, 255, 188, 0.68);
+  filter: drop-shadow(0 0 4px rgba(46, 230, 88, 0.7));
+}
+
+.hud-marker.offscreen.selected .marker-offscreen-arrow {
+  fill: #AEFFBC;
+  filter: drop-shadow(0 0 7px rgba(72, 255, 118, 0.95));
+}
+
+.hud-marker.offscreen.selected .marker-offscreen-next {
+  display: block;
+  position: absolute;
+  left: 0;
+  top: 13px;
+  transform: translateX(-50%);
+  font-family: var(--font-title);
+  font-size: 11px;
+  font-weight: 600;
+  letter-spacing: 0.14em;
+  color: #AEFFBC;
+  text-shadow:
+    0 0 3px rgba(8, 38, 15, 0.95),
+    0 0 8px rgba(46, 230, 88, 0.82);
+  white-space: nowrap;
 }
 
 @keyframes pulse-lock {
   from {
     transform: translate(-50%, -50%) scale(1);
+    opacity: 1;
   }
   to {
-    transform: translate(-50%, -50%) scale(1.12);
-  }
-}
-
-.hud-marker.ground.locked .marker-shape {
-  animation: pulse-lock-diamond 0.28s infinite alternate;
-}
-
-@keyframes pulse-lock-diamond {
-  from {
-    transform: translate(-50%, -50%) rotate(45deg) scale(1);
-  }
-  to {
-    transform: translate(-50%, -50%) rotate(45deg) scale(1.14);
+    transform: translate(-50%, -50%) scale(1.14);
+    opacity: 0.72;
   }
 }
 
@@ -1229,21 +1426,21 @@ body.in-flight * {
   background:
     linear-gradient(
       90deg,
-      rgba(8, 9, 10, 0.62) 0%,
-      rgba(8, 9, 10, 0.32) 20%,
-      rgba(8, 9, 10, 0.0) 40%,
-      rgba(8, 9, 10, 0.0) 64%,
-      rgba(8, 9, 10, 0.34) 82%,
-      rgba(8, 9, 10, 0.62) 100%
+      rgba(8, 22, 38, 0.74) 0%,
+      rgba(13, 25, 38, 0.36) 22%,
+      rgba(13, 25, 38, 0.0) 42%,
+      rgba(13, 25, 38, 0.0) 64%,
+      rgba(13, 25, 38, 0.38) 82%,
+      rgba(8, 22, 38, 0.74) 100%
     ),
     linear-gradient(
       180deg,
-      rgba(8, 9, 10, 0.55) 0%,
-      rgba(8, 9, 10, 0.12) 16%,
-      rgba(8, 9, 10, 0.0) 34%,
-      rgba(8, 9, 10, 0.0) 72%,
-      rgba(8, 9, 10, 0.28) 88%,
-      rgba(8, 9, 10, 0.6) 100%
+      rgba(8, 22, 38, 0.68) 0%,
+      rgba(13, 25, 38, 0.16) 18%,
+      rgba(13, 25, 38, 0.0) 36%,
+      rgba(13, 25, 38, 0.0) 72%,
+      rgba(13, 25, 38, 0.34) 88%,
+      rgba(8, 22, 38, 0.72) 100%
     );
   transition: opacity 0.25s ease-out;
 }
@@ -1252,21 +1449,21 @@ body.in-flight * {
   background:
     linear-gradient(
       90deg,
-      rgba(8, 9, 10, 0.7) 0%,
-      rgba(8, 9, 10, 0.38) 22%,
-      rgba(8, 9, 10, 0.0) 42%,
-      rgba(8, 9, 10, 0.0) 62%,
-      rgba(8, 9, 10, 0.4) 80%,
-      rgba(8, 9, 10, 0.7) 100%
+      rgba(8, 22, 38, 0.82) 0%,
+      rgba(13, 25, 38, 0.44) 24%,
+      rgba(13, 25, 38, 0.0) 44%,
+      rgba(13, 25, 38, 0.0) 62%,
+      rgba(13, 25, 38, 0.46) 80%,
+      rgba(8, 22, 38, 0.82) 100%
     ),
     linear-gradient(
       180deg,
-      rgba(8, 9, 10, 0.58) 0%,
-      rgba(8, 9, 10, 0.14) 16%,
-      rgba(8, 9, 10, 0.0) 34%,
-      rgba(8, 9, 10, 0.0) 70%,
-      rgba(8, 9, 10, 0.32) 88%,
-      rgba(8, 9, 10, 0.64) 100%
+      rgba(8, 22, 38, 0.72) 0%,
+      rgba(13, 25, 38, 0.18) 18%,
+      rgba(13, 25, 38, 0.0) 36%,
+      rgba(13, 25, 38, 0.0) 70%,
+      rgba(13, 25, 38, 0.38) 88%,
+      rgba(8, 22, 38, 0.76) 100%
     );
 }
 
@@ -1278,34 +1475,78 @@ body.in-flight * {
   z-index: 1;
 }
 
-/* Continuous vertical luminous spine at left: 9% */
+/* Dual parallel luminous vertical spine rails at left: 9% (exact AC7 Hangar design) */
 .standby-spine {
   position: absolute;
   left: 9%;
+  top: 0;
+  bottom: 0;
+  width: 6px;
+  pointer-events: none;
+}
+
+.standby-spine::before,
+.standby-spine::after {
+  content: '';
+  position: absolute;
   top: 0;
   bottom: 0;
   width: 1px;
   background: linear-gradient(
     to bottom,
     transparent 0%,
-    rgba(232, 249, 255, 0.85) 14%,
+    rgba(195, 236, 255, 0.72) 10%,
     #E8F9FF 50%,
-    rgba(232, 249, 255, 0.85) 86%,
+    rgba(195, 236, 255, 0.72) 90%,
     transparent 100%
   );
-  box-shadow: 0 0 8px #38C6FF, 0 0 18px rgba(0, 145, 255, 0.55);
-  pointer-events: none;
+  box-shadow: 0 0 7px #38C6FF, 0 0 16px rgba(0, 145, 255, 0.5);
 }
 
+.standby-spine::before {
+  left: 0;
+}
+
+.standby-spine::after {
+  right: 0;
+}
+
+/* Soft optical bloom centered BETWEEN the two vertical rails, feathering gently left & right */
 .standby-amber-marker {
   position: absolute;
-  left: -3px;
+  left: -45px;
   top: 38%;
-  width: 7px;
-  height: 28px;
-  background: #FFB800;
-  box-shadow: 0 0 8px #FFB800, 0 0 20px rgba(255, 184, 0, 0.85);
+  width: 96px;
+  height: 76px;
+  background: radial-gradient(
+    ellipse 52% 46% at 50% 50%,
+    rgba(255, 240, 200, 0.42) 0%,
+    rgba(255, 162, 62, 0.26) 24%,
+    rgba(255, 136, 36, 0.1) 52%,
+    rgba(255, 128, 32, 0.02) 72%,
+    transparent 86%
+  );
+  pointer-events: none;
   transition: top 0.16s ease-out;
+}
+
+.standby-amber-marker::before {
+  display: none;
+}
+
+/* Crisp vertical white-hot amber bar trapped right between the two spine lines at the active row */
+.standby-amber-marker::after {
+  content: '';
+  position: absolute;
+  left: 46.5px;
+  top: 23px;
+  width: 3px;
+  height: 30px;
+  background: linear-gradient(180deg, rgba(255, 224, 168, 0.85) 0%, #FFFFFF 48%, rgba(255, 224, 168, 0.9) 100%);
+  box-shadow:
+    0 0 6px #FFE0A6,
+    0 0 14px #FF9E2C,
+    0 0 28px rgba(255, 140, 32, 0.72);
 }
 
 .standby-header {
@@ -1332,65 +1573,132 @@ body.in-flight * {
   display: inline-block;
 }
 
-/* Left floating STANDBY menu (zero boxes, pure transparent) */
+/* Left floating STANDBY menu (1:1 Ace Combat 7 screen proportion) */
 .standby-left {
   position: absolute;
-  top: 29%;
-  left: calc(9% + 24px);
-  width: min(340px, 34vw);
+  top: 17%;
+  left: calc(9% + 26px);
+  width: min(440px, 38vw);
   background: transparent;
 }
 
 .standby-section-title {
   font-family: var(--font-title);
-  font-size: 20px;
+  font-size: 27px;
   font-weight: 600;
-  letter-spacing: 0.28em;
+  letter-spacing: 0.22em;
   color: #D2ECFF;
-  padding-bottom: 8px;
-  margin-bottom: 14px;
+  padding-bottom: 10px;
+  margin-bottom: 18px;
   border-bottom: 1px solid rgba(232, 249, 255, 0.35);
 }
 
 .standby-nav-list {
   display: flex;
   flex-direction: column;
-  gap: 8px;
+  gap: 10px;
 }
 
 .standby-item {
+  position: relative;
+  z-index: 1;
   width: 100%;
   display: flex;
   align-items: center;
   justify-content: space-between;
-  gap: 10px;
-  padding: 9px 10px 9px 6px;
+  gap: 12px;
+  padding: 9px 14px 9px 4px;
   text-align: left;
   background: transparent;
   border: none;
-  border-top: 1px solid transparent;
-  border-bottom: 1px solid transparent;
+  outline: none;
   font-family: var(--font-title);
-  font-size: 15px;
+  font-size: 18px;
   font-weight: 600;
-  letter-spacing: 0.14em;
-  color: #B4DCFF;
+  letter-spacing: 0.12em;
+  white-space: nowrap;
+  color: #C2E5FF;
   text-shadow:
-    0 1px 2px rgba(0, 0, 0, 0.85),
-    0 0 6px rgba(40, 150, 255, 0.85),
+    0 1px 2px rgba(0, 0, 0, 0.8),
+    0 0 6px rgba(48, 162, 255, 0.82),
     0 0 14px rgba(20, 110, 255, 0.4);
   cursor: pointer;
-  transition: color 0.14s, background 0.14s, border-color 0.14s, padding-left 0.14s;
+  transition: color 0.14s, text-shadow 0.14s;
+}
+
+.standby-item:focus,
+.standby-item:focus-visible {
+  outline: none;
 }
 
 .standby-item:hover:not(:disabled),
 .standby-item.active {
-  color: #FFF3CC;
-  background: linear-gradient(90deg, rgba(255, 184, 0, 0.24) 0%, transparent 100%);
-  border-top-color: rgba(255, 184, 0, 0.78);
-  border-bottom-color: rgba(255, 184, 0, 0.78);
-  padding-left: 12px;
-  text-shadow: 0 0 4px #FFF3CC, 0 0 10px #FFB800;
+  color: #F2FBFF;
+  background: transparent;
+  border: none;
+  text-shadow:
+    0 0 2px rgba(255, 255, 255, 0.9),
+    0 0 9px rgba(82, 198, 255, 0.85),
+    0 0 18px rgba(32, 130, 255, 0.42);
+}
+
+/* Seamless warm amber ribbon feathering softly left of the dual spine and fading smoothly right */
+.standby-item.active::before,
+.standby-item:hover:not(:disabled)::before {
+  content: '';
+  position: absolute;
+  left: -76px;
+  right: -68px;
+  top: 0;
+  bottom: 0;
+  z-index: -1;
+  background: linear-gradient(
+    90deg,
+    rgba(255, 148, 52, 0) 0%,
+    rgba(255, 154, 58, 0.08) 4%,
+    rgba(255, 164, 68, 0.24) 7.5%,
+    rgba(255, 168, 72, 0.48) 10%,
+    rgba(255, 152, 58, 0.32) 18%,
+    rgba(255, 138, 46, 0.18) 38%,
+    rgba(255, 126, 38, 0.07) 68%,
+    rgba(255, 118, 32, 0) 100%
+  );
+  pointer-events: none;
+}
+
+/* Razor-thin bottom hairline crossing the dual spine and dissolving seamlessly to transparent */
+.standby-item.active::after,
+.standby-item:hover:not(:disabled)::after {
+  content: '';
+  position: absolute;
+  left: -58px;
+  right: -48px;
+  bottom: 0;
+  height: 1px;
+  background: linear-gradient(
+    90deg,
+    transparent 0%,
+    rgba(255, 196, 128, 0.55) 7%,
+    #FFF2D9 10%,
+    rgba(255, 182, 98, 0.65) 18%,
+    rgba(255, 158, 68, 0.26) 52%,
+    rgba(255, 145, 56, 0) 100%
+  );
+  pointer-events: none;
+}
+
+.standby-item.active .cat-badge,
+.standby-item:hover:not(:disabled) .cat-badge {
+  background: rgba(255, 168, 52, 0.25);
+  border-color: #FFB84D;
+  color: #FFF8EE;
+  box-shadow: 0 0 8px rgba(255, 168, 52, 0.45);
+}
+
+.standby-item.locked .cat-badge,
+.standby-item.locked .badge-locked {
+  border-color: rgba(255, 59, 59, 0.72);
+  color: #FF3B3B;
 }
 
 .standby-item.locked {
@@ -1425,22 +1733,23 @@ body.in-flight * {
 }
 
 .standby-desc {
-  margin-top: 18px;
+  margin-top: 36px;
+  max-width: 400px;
   font-family: var(--font-num);
-  font-size: 13px;
-  line-height: 1.45;
-  color: rgba(216, 245, 255, 0.82);
+  font-size: 15.5px;
+  line-height: 1.5;
+  color: rgba(216, 245, 255, 0.88);
   text-shadow: 0 1px 3px rgba(0, 0, 0, 0.9);
 }
 
-/* Right floating side-by-side Specs (ZERO dark cards or borders, smooth AC7 telemetry reveal) */
+/* Right floating Specs matching AC7 top-to-bottom 1:1 scale */
 .standby-right {
   position: absolute;
-  right: 4%;
-  bottom: 66px;
+  top: 16%;
+  right: 4.5%;
   display: flex;
   gap: 28px;
-  align-items: flex-end;
+  align-items: flex-start;
   background: transparent;
   transition: opacity 0.24s ease-out, transform 0.24s ease-out;
 }
@@ -1452,7 +1761,7 @@ body.in-flight * {
 }
 
 .standby-spec-col {
-  width: min(255px, 23vw);
+  width: min(375px, 30vw);
   background: transparent;
   transition: opacity 0.22s ease-out, transform 0.22s ease-out;
 }
@@ -1501,26 +1810,46 @@ body.in-flight * {
 
 .standby-col-title {
   font-family: var(--font-title);
-  font-size: 15px;
+  font-size: 21px;
   font-weight: 700;
   letter-spacing: 0.14em;
-  color: #D2ECFF;
-  padding-bottom: 4px;
+  color: #E8F9FF;
+  padding-bottom: 6px;
   border-bottom: 1px solid rgba(232, 249, 255, 0.35);
 }
 
 .standby-subtag {
-  margin: 12px 0 6px;
+  margin: 16px 0 8px;
+  font-size: 12.5px !important;
+}
+
+.standby-spec-col .specs-bars {
+  gap: 9px;
+}
+
+.standby-spec-col .spec-row {
+  grid-template-columns: 146px 1fr 12px;
+  font-size: 14px;
+  white-space: nowrap;
+}
+
+.standby-spec-col .spec-bar {
+  height: 11px;
 }
 
 .standby-ammo-grid {
   display: grid;
   grid-template-columns: repeat(2, 1fr);
-  gap: 6px 14px;
-  padding: 6px 0;
+  gap: 8px 18px;
+  padding: 8px 0;
   border-top: 1px solid rgba(56, 198, 255, 0.32);
   border-bottom: 1px solid rgba(56, 198, 255, 0.32);
   background: transparent;
+  font-size: 16px;
+}
+
+.standby-ammo-grid strong {
+  font-size: 19px;
 }
 
 .standby-ammo-grid > div {
@@ -2135,4 +2464,344 @@ kbd {
   font-size: 12px;
   letter-spacing: 0.16em;
   color: rgba(185, 235, 255, 0.85);
+}
+
+/* === 4. IN-FLIGHT AWACS RADIO OPERATOR PORTRAIT (TOP-RIGHT GREEN BOX) === */
+.hud-radio-portrait {
+  position: fixed;
+  top: 42px;
+  right: 48px;
+  width: 130px;
+  height: 165px;
+  z-index: 26;
+  pointer-events: none;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: space-between;
+  padding: 6px 6px 8px;
+  border: 1px solid #AEFFBC;
+  background: linear-gradient(180deg, rgba(6, 28, 12, 0.68) 0%, rgba(4, 18, 8, 0.82) 100%);
+  box-shadow: 0 0 12px rgba(46, 230, 88, 0.35), inset 0 0 16px rgba(46, 230, 88, 0.16);
+  opacity: 1;
+  transform: translateY(0);
+  transition: opacity 0.28s ease, transform 0.28s ease;
+}
+
+.hud-radio-portrait.hidden {
+  opacity: 0;
+  transform: translateY(-8px);
+  pointer-events: none;
+}
+
+.radio-portrait-head {
+  width: 100%;
+  display: flex;
+  justify-content: space-between;
+  font-family: 'Share Tech Mono', monospace;
+  font-size: 9px;
+  letter-spacing: 0.12em;
+  color: #AEFFBC;
+  text-shadow: 0 0 5px rgba(46, 230, 88, 0.75);
+}
+
+.radio-portrait-frame {
+  width: 112px;
+  height: 104px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  border: 1px solid rgba(118, 232, 138, 0.35);
+  background:
+    repeating-linear-gradient(
+      0deg,
+      rgba(118, 232, 138, 0.08) 0px,
+      rgba(118, 232, 138, 0.08) 1px,
+      transparent 1px,
+      transparent 3px
+    ),
+    radial-gradient(circle, rgba(20, 74, 34, 0.45) 0%, rgba(4, 18, 8, 0.8) 100%);
+  overflow: hidden;
+}
+
+.radio-portrait-callsign {
+  font-family: 'Chakra Petch', sans-serif;
+  font-size: 12px;
+  font-weight: 600;
+  letter-spacing: 0.16em;
+  color: #AEFFBC;
+  text-shadow: 0 0 6px rgba(46, 230, 88, 0.75);
+}
+
+.radio-freq-bars {
+  width: 100%;
+  height: 14px;
+  display: flex;
+  align-items: flex-end;
+  justify-content: center;
+  gap: 4px;
+}
+
+.radio-freq-bars span {
+  width: 7px;
+  height: 4px;
+  background: #76E88A;
+  box-shadow: 0 0 6px rgba(118, 232, 138, 0.8);
+  animation: radioFreqPulse 0.48s ease-in-out infinite alternate;
+}
+
+.radio-freq-bars span:nth-child(2) { animation-delay: 0.08s; }
+.radio-freq-bars span:nth-child(3) { animation-delay: 0.16s; }
+.radio-freq-bars span:nth-child(4) { animation-delay: 0.04s; }
+.radio-freq-bars span:nth-child(5) { animation-delay: 0.22s; }
+.radio-freq-bars span:nth-child(6) { animation-delay: 0.12s; }
+.radio-freq-bars span:nth-child(7) { animation-delay: 0.26s; }
+
+@keyframes radioFreqPulse {
+  0% { height: 3px; opacity: 0.45; }
+  100% { height: 13px; opacity: 1; }
+}
+
+/* === 3. HANGAR WEAPON CONCEPT DIAGRAM (TRANSPARENT FLOATING HOLOGRAM, ZERO BOX) === */
+.weapon-concept-wrap {
+  margin: 4px 0 6px;
+  border: none;
+  box-shadow: none;
+  background: transparent;
+  overflow: visible;
+}
+
+#weapon-concept-canvas {
+  display: block;
+  width: 100%;
+  height: auto;
+}
+
+.segmented-bars .spec-bar > div {
+  background-image:
+    repeating-linear-gradient(
+      90deg,
+      transparent 0px,
+      transparent 8px,
+      rgba(4, 11, 20, 0.72) 8px,
+      rgba(4, 11, 20, 0.72) 10px
+    ),
+    linear-gradient(90deg, #1E78B4, #38D6FF, #B8F4FF);
+}
+
+/* === 2A. 3D TOPOGRAPHIC TACTICAL BRIEFING SCREEN === */
+.tactical-briefing-overlay {
+  position: fixed;
+  inset: 0;
+  z-index: 48;
+  background: #040B14;
+  color: #E8F9FF;
+}
+
+.tactical-briefing-overlay.hidden {
+  display: none;
+}
+
+.briefing-3d-canvas {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  display: block;
+}
+
+.briefing-hud-layer {
+  position: relative;
+  z-index: 2;
+  width: 100%;
+  height: 100%;
+  padding: 42px 54px 36px;
+  display: flex;
+  flex-direction: column;
+  justify-content: space-between;
+  pointer-events: none;
+}
+
+.briefing-col-left {
+  position: absolute;
+  top: 44px;
+  left: 54px;
+  width: min(440px, 44vw);
+  display: flex;
+  flex-direction: column;
+  gap: 18px;
+}
+
+.briefing-col-right {
+  position: absolute;
+  top: 44px;
+  right: 54px;
+  width: 240px;
+}
+
+.briefing-block {
+  border-left: 2px solid #38D6FF;
+  padding-left: 14px;
+  background: linear-gradient(90deg, rgba(4, 16, 30, 0.72) 0%, rgba(4, 16, 30, 0.08) 100%);
+  padding-top: 4px;
+  padding-bottom: 6px;
+}
+
+.briefing-main-title {
+  margin-top: 4px;
+  font-family: var(--font-title);
+  font-size: 28px;
+  letter-spacing: 0.14em;
+  color: #E8F9FF;
+  text-shadow: 0 0 8px #38D6FF, 0 0 18px rgba(56, 214, 255, 0.45);
+}
+
+.briefing-text {
+  margin-top: 4px;
+  font-family: var(--font-ui);
+  font-size: 14px;
+  line-height: 1.45;
+  color: rgba(216, 245, 255, 0.9);
+}
+
+.briefing-text-mono {
+  margin-top: 4px;
+  font-family: var(--font-tech);
+  font-size: 12.5px;
+  letter-spacing: 0.1em;
+  color: #7CE8FF;
+}
+
+.briefing-enemy-table {
+  margin-top: 8px;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  font-family: var(--font-tech);
+  font-size: 13px;
+}
+
+.briefing-enemy-table > div {
+  display: flex;
+  justify-content: space-between;
+  color: rgba(185, 235, 255, 0.85);
+}
+
+.briefing-enemy-table strong {
+  color: #E8F9FF;
+  font-variant-numeric: tabular-nums;
+}
+
+.briefing-total-row {
+  margin-top: 4px;
+  padding-top: 6px;
+  border-top: 1px dashed rgba(56, 214, 255, 0.55);
+  color: #38D6FF !important;
+}
+
+.briefing-footer-bar {
+  position: absolute;
+  bottom: 34px;
+  left: 54px;
+  right: 54px;
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  pointer-events: auto;
+}
+
+.briefing-launch-btn {
+  padding: 12px 28px !important;
+  font-size: 14px !important;
+  letter-spacing: 0.2em !important;
+  border-color: #38D6FF !important;
+  color: #E8F9FF !important;
+  background: rgba(56, 214, 255, 0.18) !important;
+  box-shadow: 0 0 16px rgba(56, 214, 255, 0.45);
+}
+
+.briefing-launch-btn:hover {
+  background: rgba(56, 214, 255, 0.34) !important;
+  box-shadow: 0 0 24px rgba(56, 214, 255, 0.72);
+}
+
+/* === 2B. AC7 MISSION TITLE CARD (2.5s BLURRED DOTTED GRID + CYAN FLARE) === */
+.mission-title-card {
+  position: fixed;
+  inset: 0;
+  z-index: 65;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  background: radial-gradient(circle at center, rgba(12, 42, 68, 0.92) 0%, rgba(4, 11, 20, 0.97) 100%);
+  backdrop-filter: blur(10px);
+  overflow: hidden;
+  animation: titleCardFadeIn 0.35s ease-out;
+}
+
+.mission-title-card.hidden {
+  display: none;
+}
+
+.title-card-dots {
+  position: absolute;
+  inset: 0;
+  background-image: radial-gradient(rgba(56, 214, 255, 0.26) 1px, transparent 1px);
+  background-size: 22px 22px;
+  opacity: 0.75;
+}
+
+.title-card-flare {
+  position: absolute;
+  left: 0;
+  right: 0;
+  top: 50%;
+  height: 2px;
+  background: linear-gradient(
+    90deg,
+    transparent 0%,
+    rgba(56, 214, 255, 0.4) 18%,
+    #E8F9FF 50%,
+    rgba(56, 214, 255, 0.4) 82%,
+    transparent 100%
+  );
+  box-shadow: 0 0 18px #38D6FF, 0 0 42px rgba(56, 214, 255, 0.85);
+  animation: titleFlareSweep 2.4s ease-out forwards;
+}
+
+.title-card-content {
+  position: relative;
+  z-index: 2;
+  text-align: center;
+  padding: 24px 40px;
+}
+
+.title-card-code {
+  font-family: var(--font-tech);
+  font-size: 16px;
+  letter-spacing: 0.45em;
+  color: #38D6FF;
+  text-shadow: 0 0 10px rgba(56, 214, 255, 0.85);
+  margin-bottom: 18px;
+}
+
+.title-card-name {
+  font-family: var(--font-title);
+  font-size: clamp(32px, 4.5vw, 54px);
+  letter-spacing: 0.22em;
+  color: #E8F9FF;
+  text-transform: uppercase;
+  text-shadow: 0 0 12px #38D6FF, 0 0 28px rgba(56, 214, 255, 0.55);
+}
+
+@keyframes titleCardFadeIn {
+  from { opacity: 0; }
+  to { opacity: 1; }
+}
+
+@keyframes titleFlareSweep {
+  0% { transform: scaleX(0.05); opacity: 0.2; }
+  25% { transform: scaleX(1.0); opacity: 1; }
+  85% { transform: scaleX(1.05); opacity: 0.9; }
+  100% { transform: scaleX(1.15); opacity: 0.4; }
 }

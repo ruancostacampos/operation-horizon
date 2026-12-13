@@ -9,8 +9,14 @@ import type { MissionStats } from '../systems/MissionManager';
 interface MarkerDom {
   root: HTMLDivElement;
   box: HTMLDivElement;
-  label: HTMLDivElement;
+  innerDiamond: HTMLDivElement;
+  tgtTag: HTMLDivElement;
+  info: HTMLDivElement;
   dist: HTMLDivElement;
+  label: HTMLDivElement;
+  multiLockRow: HTMLDivElement;
+  offscreenArrow: HTMLDivElement;
+  offscreenNext: HTMLDivElement;
 }
 
 export class HUDController {
@@ -33,6 +39,8 @@ export class HUDController {
   private readonly radioPanelEl: HTMLElement;
   private readonly radioSpeakerEl: HTMLElement;
   private readonly radioTextEl: HTMLElement;
+  private readonly radioPortraitEl: HTMLElement;
+  private readonly radioCallsignEl: HTMLElement;
   private readonly lowAltBadgeEl: HTMLElement;
   private readonly pitchLadderEl: HTMLElement;
   private readonly missileSeekerEl: HTMLElement;
@@ -44,6 +52,13 @@ export class HUDController {
   private readonly flrCountEl: HTMLElement;
   private readonly mslTube1El: HTMLElement;
   private readonly mslTube2El: HTMLElement;
+  private readonly mslFill1El: HTMLElement;
+  private readonly mslFill2El: HTMLElement;
+  private readonly mslBar1El: HTMLElement;
+  private readonly mslBar2El: HTMLElement;
+  private readonly threatArcEl: HTMLElement;
+  private readonly radarContainerEl: HTMLElement;
+  private readonly weaponSwitchBadgeEl: HTMLElement;
   private readonly targetInfoEl: HTMLElement;
   private readonly targetFooterEl: HTMLElement;
   private readonly objAirEl: HTMLElement;
@@ -58,6 +73,7 @@ export class HUDController {
   private bannerTimeout: number | null = null;
   private radioTimeout: number | null = null;
   private destroyedTimeout: number | null = null;
+  private weaponSwitchTimeout: number | null = null;
   private swayX = 0;
   private swayY = 0;
   private seekerX = window.innerWidth / 2;
@@ -85,6 +101,8 @@ export class HUDController {
     this.radioPanelEl = this.mustGet('hud-radio-panel');
     this.radioSpeakerEl = this.mustGet('hud-radio-speaker');
     this.radioTextEl = this.mustGet('hud-radio-text');
+    this.radioPortraitEl = this.mustGet('hud-radio-portrait');
+    this.radioCallsignEl = this.mustGet('hud-radio-callsign');
     this.lowAltBadgeEl = this.mustGet('hud-low-alt-badge');
     this.pitchLadderEl = this.mustGet('pitch-ladder');
     this.missileSeekerEl = this.mustGet('hud-missile-seeker');
@@ -96,6 +114,13 @@ export class HUDController {
     this.flrCountEl = this.mustGet('hud-flr-count');
     this.mslTube1El = this.mustGet('hud-msl-tube-1');
     this.mslTube2El = this.mustGet('hud-msl-tube-2');
+    this.mslFill1El = this.mustGet('hud-msl-fill-1');
+    this.mslFill2El = this.mustGet('hud-msl-fill-2');
+    this.mslBar1El = this.mustGet('hud-msl-bar-1');
+    this.mslBar2El = this.mustGet('hud-msl-bar-2');
+    this.threatArcEl = this.mustGet('hud-threat-arc');
+    this.radarContainerEl = this.mustGet('hud-radar-container');
+    this.weaponSwitchBadgeEl = this.mustGet('hud-weapon-switch-badge');
     this.targetInfoEl = this.mustGet('hud-target-info');
     this.targetFooterEl = this.mustGet('hud-selected-target-footer');
     this.objAirEl = this.mustGet('hud-obj-air');
@@ -188,15 +213,45 @@ export class HUDController {
     }, durationMs);
   }
 
+  public showWeaponSwitch(label: string, durationMs = 1200): void {
+    this.weaponSwitchBadgeEl.textContent = label;
+    this.weaponSwitchBadgeEl.classList.remove('hidden');
+    // Restart animation cleanly
+    this.weaponSwitchBadgeEl.classList.remove('pop');
+    void this.weaponSwitchBadgeEl.offsetWidth;
+    this.weaponSwitchBadgeEl.classList.add('pop');
+    if (this.weaponSwitchTimeout !== null) {
+      window.clearTimeout(this.weaponSwitchTimeout);
+    }
+    this.weaponSwitchTimeout = window.setTimeout(() => {
+      this.weaponSwitchBadgeEl.classList.add('hidden');
+      this.weaponSwitchBadgeEl.classList.remove('pop');
+      this.weaponSwitchTimeout = null;
+    }, durationMs);
+  }
+
+  /** Toggle flag for the top-right AWACS operator portrait (kept disabled for now to prevent text overlap) */
+  public enableRadioPortrait = false;
+
   public showRadio(speaker: string, message: string, durationMs = 3200): void {
     this.radioSpeakerEl.textContent = speaker;
     this.radioTextEl.textContent = `<< ${message} >>`;
     this.radioPanelEl.classList.remove('hidden');
+
+    if (this.enableRadioPortrait) {
+      const shortCallsign = speaker.replace(/^AWACS\s+/i, '').trim() || 'SKYWATCH';
+      this.radioCallsignEl.textContent = shortCallsign.toUpperCase();
+      this.radioPortraitEl.classList.remove('hidden');
+    } else {
+      this.radioPortraitEl.classList.add('hidden');
+    }
+
     if (this.radioTimeout !== null) {
       window.clearTimeout(this.radioTimeout);
     }
     this.radioTimeout = window.setTimeout(() => {
       this.radioPanelEl.classList.add('hidden');
+      this.radioPortraitEl.classList.add('hidden');
       this.radioTimeout = null;
     }, durationMs);
   }
@@ -233,13 +288,20 @@ export class HUDController {
     this.speedEl.textContent = String(tel.speedKnots);
     this.speedEl.classList.toggle('stalling', player.isStalling);
 
-    // Right gauge: ALT & AC7 SVG Aircraft Damage Silhouette
+    // Right gauge: ALT & AC7 SVG Aircraft Damage Silhouette (overrides to #FF3838 during missile threat alert)
     this.altitudeEl.textContent = String(tel.altitudeFt);
     const dmgPct = Math.round(((player.maxHp - player.hp) / player.maxHp) * 100);
     this.hpPctEl.textContent = `${dmgPct}%`;
-    const dmgColor = dmgPct >= 75 ? '#FF4252' : dmgPct >= 45 ? '#F3C66A' : '#AEFFBC';
-    this.planeSilhouetteEl.style.stroke = dmgColor;
-    this.planeSilhouetteEl.style.fill = dmgPct >= 45 ? `${dmgColor}28` : 'rgba(120, 255, 145, 0.16)';
+    this.radarContainerEl.classList.toggle('threat-alert', missileIncoming);
+    this.planeSilhouetteEl.classList.toggle('threat-alert', missileIncoming);
+    if (missileIncoming) {
+      this.planeSilhouetteEl.style.stroke = '#FF3838';
+      this.planeSilhouetteEl.style.fill = 'rgba(255, 56, 56, 0.28)';
+    } else {
+      const dmgColor = dmgPct >= 75 ? '#FF3838' : dmgPct >= 45 ? '#F3C66A' : '#AEFFBC';
+      this.planeSilhouetteEl.style.stroke = dmgColor;
+      this.planeSilhouetteEl.style.fill = dmgPct >= 45 ? `${dmgColor}28` : 'rgba(120, 255, 145, 0.16)';
+    }
 
     // Pitch ladder rotation around reticle center & vertical pitch translation
     const offsetY = tel.pitchDeg * 4.5;
@@ -275,6 +337,18 @@ export class HUDController {
         } else {
           dirCue = `▲ INCOMING FRONT (${distM}M) ▲`;
         }
+
+        // AC7 Curved Red Gradient Directional Threat Arc around center reticle
+        // +screenRight = -rDot (since +X in jet local space is port/left when nose is +Z)
+        const arcAngleDeg = Math.atan2(-rDot, fDot) * (180 / Math.PI);
+        const closeness = THREE.MathUtils.clamp(1 - (nearestDist - 150) / 1450, 0, 1);
+        const blinkHz = 2.6 + closeness * 9.0; // faster blink as missile closes in
+        const pulse = 0.28 + 0.72 * (0.5 + 0.5 * Math.sin(performance.now() * 0.001 * blinkHz * Math.PI * 2));
+        this.threatArcEl.classList.remove('hidden');
+        this.threatArcEl.style.transform = `translate(-50%, -50%) rotate(${arcAngleDeg.toFixed(1)}deg)`;
+        this.threatArcEl.style.opacity = pulse.toFixed(2);
+      } else {
+        this.threatArcEl.classList.add('hidden');
       }
 
       activeAlerts.push({
@@ -282,6 +356,8 @@ export class HUDController {
         sub: `${dirCue} // [X] FLARES`,
         caution: false,
       });
+    } else {
+      this.threatArcEl.classList.add('hidden');
     }
     if (pullUpWarning) {
       activeAlerts.push({
@@ -330,8 +406,23 @@ export class HUDController {
       weapons.flareCooldown > 0
         ? `${String(weapons.flareAmmo).padStart(2, '0')} (${weapons.flareCooldown.toFixed(0)}s)`
         : String(weapons.flareAmmo).padStart(2, '0');
-    this.mslTube1El.classList.toggle('ready', weapons.tubeCooldowns[0] <= 0 && weapons.missileAmmo > 0);
-    this.mslTube2El.classList.toggle('ready', weapons.tubeCooldowns[1] <= 0 && weapons.missileAmmo > 0);
+    // Wing hardpoint missile charge bars (empty on launch, gradually refill during reload cooldown)
+    const charge1 = weapons.getTubeChargeRatio(0);
+    const charge2 = weapons.getTubeChargeRatio(1);
+    const fillH1 = (charge1 * 60).toFixed(1);
+    const fillY1 = (60 - charge1 * 60).toFixed(1);
+    const fillH2 = (charge2 * 60).toFixed(1);
+    const fillY2 = (60 - charge2 * 60).toFixed(1);
+    this.mslFill1El.setAttribute('y', fillY1);
+    this.mslFill1El.setAttribute('height', fillH1);
+    this.mslFill2El.setAttribute('y', fillY2);
+    this.mslFill2El.setAttribute('height', fillH2);
+    this.mslBar1El.style.height = `${Math.round(charge1 * 100)}%`;
+    this.mslBar2El.style.height = `${Math.round(charge2 * 100)}%`;
+    this.mslTube1El.classList.toggle('ready', charge1 >= 0.999);
+    this.mslTube2El.classList.toggle('ready', charge2 >= 0.999);
+    this.mslBar1El.classList.toggle('ready', charge1 >= 0.999);
+    this.mslBar2El.classList.toggle('ready', charge2 >= 0.999);
 
     if (weapons.selectedTarget && weapons.selectedTarget.isAlive) {
       const tgt = weapons.selectedTarget;
@@ -485,47 +576,71 @@ export class HUDController {
       const isSelected = weapons.selectedTarget?.id === enemy.id;
       const lockIdx = weapons.lockedTargets.indexOf(enemy);
       const isLocked = lockIdx !== -1;
+      const distM = Math.round(player.position.distanceTo(enemy.position));
+      const inRadarRange = distM <= 4200;
       const onScreen = !isBehind && screenX >= 24 && screenX <= width - 24 && screenY >= 24 && screenY <= height - 24;
 
       if (!onScreen) {
-        if (!isSelected) {
+        if (!isSelected && !inRadarRange) {
           dom.root.style.display = 'none';
           continue;
         }
-        // Clamp selected target indicator to screen edge so player can track it
+        // Clamp off-screen target indicator to screen edge with rotated triangular arrow
+        let edgeX = screenX;
+        let edgeY = screenY;
         if (isBehind) {
-          screenX = width - screenX;
-          screenY = height - screenY;
+          edgeX = width - edgeX;
+          edgeY = height - edgeY;
         }
         const cx = width / 2;
         const cy = height / 2;
-        const angle = Math.atan2(screenY - cy, screenX - cx);
-        const rx = width / 2 - 42;
-        const ry = height / 2 - 42;
+        const angle = Math.atan2(edgeY - cy, edgeX - cx);
+        const rx = width / 2 - 36;
+        const ry = height / 2 - 36;
         screenX = cx + Math.cos(angle) * rx;
         screenY = cy + Math.sin(angle) * ry;
+        const deg = (angle * 180) / Math.PI + 90;
+        dom.offscreenArrow.style.transform = `translate(-50%, -50%) rotate(${deg.toFixed(1)}deg)`;
+        dom.offscreenNext.textContent = isSelected ? 'NEXT' : '';
       }
 
       dom.root.style.display = 'flex';
-      dom.root.style.transform = `translate(${screenX}px, ${screenY}px)`;
+      dom.root.style.transform = `translate(${screenX.toFixed(1)}px, ${screenY.toFixed(1)}px)`;
       dom.root.classList.toggle('selected', isSelected);
       dom.root.classList.toggle('locked', isLocked);
       dom.root.classList.toggle('offscreen', !onScreen);
+      dom.root.classList.toggle('in-radar', inRadarRange);
 
-      const distM = Math.round(player.position.distanceTo(enemy.position));
-      dom.dist.textContent = distM >= 1000 ? `${(distM / 1000).toFixed(1)}KM` : `${distM}M`;
-      const lockSuffix = isLocked
-        ? weapons.getMaxLocks() > 1
-          ? ` [LOCK ${lockIdx + 1}]`
-          : ' [LOCK]'
-        : '';
+      dom.dist.textContent = `${distM}M`;
       const isPriority =
         enemy instanceof GroundTarget
           ? enemy.isPriorityTarget
           : enemy instanceof EnemyJet
             ? enemy.isPriorityTarget
             : false;
-      dom.label.textContent = isPriority ? `TGT ${enemy.name}${lockSuffix}` : `${enemy.name}${lockSuffix}`;
+      dom.label.textContent = enemy.name;
+      dom.tgtTag.textContent = isLocked || isPriority ? 'TGT' : '';
+      dom.tgtTag.style.display = isLocked || (isPriority && isSelected) ? 'block' : 'none';
+
+      // Multi-lock solid green diamonds (◆) below target box for 2AAM / 4AAM / 4AGM
+      const multiCount = isLocked && weapons.getMaxLocks() > 1 ? weapons.getLockCountForTarget(enemy) : 0;
+      if (multiCount > 0 && onScreen) {
+        dom.multiLockRow.style.display = 'flex';
+        const expected = '◆'.repeat(multiCount);
+        if (dom.multiLockRow.dataset.count !== String(multiCount)) {
+          dom.multiLockRow.dataset.count = String(multiCount);
+          dom.multiLockRow.innerHTML = '';
+          for (let k = 0; k < multiCount; k++) {
+            const d = document.createElement('span');
+            d.className = 'multilock-diamond';
+            d.textContent = '◆';
+            dom.multiLockRow.appendChild(d);
+          }
+        }
+        void expected;
+      } else {
+        dom.multiLockRow.style.display = 'none';
+      }
     }
 
     // Remove stale markers for dead entities
@@ -544,14 +659,48 @@ export class HUDController {
     const box = document.createElement('div');
     box.className = 'marker-shape';
 
-    const label = document.createElement('div');
-    label.className = 'marker-label';
+    const innerDiamond = document.createElement('div');
+    innerDiamond.className = 'marker-lock-diamond';
+    box.appendChild(innerDiamond);
+
+    const tgtTag = document.createElement('div');
+    tgtTag.className = 'marker-tgt-tag';
+
+    const info = document.createElement('div');
+    info.className = 'marker-info';
 
     const dist = document.createElement('div');
     dist.className = 'marker-dist';
 
-    root.append(box, label, dist);
-    return { root, box, label, dist };
+    const label = document.createElement('div');
+    label.className = 'marker-label';
+
+    info.append(dist, label);
+
+    const multiLockRow = document.createElement('div');
+    multiLockRow.className = 'marker-multilock-row';
+
+    const offscreenArrow = document.createElement('div');
+    offscreenArrow.className = 'marker-offscreen-arrow';
+    offscreenArrow.innerHTML =
+      '<svg viewBox="0 0 16 16" width="14" height="14" aria-hidden="true"><polygon points="8,1 14,14 8,11 2,14" /></svg>';
+
+    const offscreenNext = document.createElement('div');
+    offscreenNext.className = 'marker-offscreen-next';
+
+    root.append(box, tgtTag, info, multiLockRow, offscreenArrow, offscreenNext);
+    return {
+      root,
+      box,
+      innerDiamond,
+      tgtTag,
+      info,
+      dist,
+      label,
+      multiLockRow,
+      offscreenArrow,
+      offscreenNext,
+    };
   }
 
   private drawRadar(player: PlayerJet, enemies: Entity[], weapons: WeaponSystem): void {

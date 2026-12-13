@@ -5,7 +5,7 @@ import { UnrealBloomPass } from 'three/examples/jsm/postprocessing/UnrealBloomPa
 import { OutputPass } from 'three/examples/jsm/postprocessing/OutputPass.js';
 import { ShaderPass } from 'three/examples/jsm/postprocessing/ShaderPass.js';
 
-import { AssetManager, type AircraftModelKey } from './AssetManager';
+import { AssetManager, type AircraftModelKey, type PlayerJetModelKey } from './AssetManager';
 import { InputManager } from './InputManager';
 import { AudioManager } from './AudioManager';
 import { PlayerJet } from '../entities/PlayerJet';
@@ -24,6 +24,7 @@ import { ParticleSystem } from '../systems/ParticleSystem';
 import { MissionManager, type MissionId, type MissionStats } from '../systems/MissionManager';
 import { HUDController } from '../ui/HUDController';
 import { MenuController } from '../ui/MenuController';
+import { MISSION_BRIEFING_DATA } from '../ui/BriefingRenderer';
 
 const AC7ColorGradingShader = {
   uniforms: {
@@ -88,13 +89,16 @@ export class GameEngine {
   private readonly weapons: WeaponSystem;
 
   private player!: PlayerJet;
-  private readonly playerJetCache = new Map<AircraftModelKey, PlayerJet>();
+  private readonly playerJetCache = new Map<PlayerJetModelKey, PlayerJet>();
   private level!: LevelData;
   private readonly hangarGroup = new THREE.Group();
-  private selectedPlayerAircraft: AircraftModelKey = 'douglas_a26';
+  private selectedPlayerAircraft: PlayerJetModelKey = 'f16c';
   private selectedMissionId: MissionId = 'mission_01';
 
   private readonly cinematicOverlay: HTMLElement | null;
+  private readonly missionTitleCard: HTMLElement | null;
+  private readonly titleCardCodeEl: HTMLElement | null;
+  private readonly titleCardNameEl: HTMLElement | null;
   private readonly sortieLoadingOverlay: HTMLElement | null;
   private readonly sortieLoadingTitle: HTMLElement | null;
   private readonly sortieLoadingBar: HTMLElement | null;
@@ -133,7 +137,8 @@ export class GameEngine {
       antialias: true,
       powerPreference: 'high-performance',
     });
-    this.renderer.setPixelRatio(Math.min(window.devicePixelRatio, 1.5));
+    // Cap DPR at 1.25 for silky 60 FPS across 4 full-screen post-processing passes
+    this.renderer.setPixelRatio(Math.min(window.devicePixelRatio, 1.25));
     this.renderer.setSize(window.innerWidth, window.innerHeight);
     this.renderer.toneMapping = THREE.ACESFilmicToneMapping;
     this.renderer.toneMappingExposure = 0.56;
@@ -210,6 +215,9 @@ export class GameEngine {
     });
 
     this.cinematicOverlay = document.getElementById('cinematic-overlay');
+    this.missionTitleCard = document.getElementById('mission-title-card');
+    this.titleCardCodeEl = document.getElementById('title-card-code');
+    this.titleCardNameEl = document.getElementById('title-card-name');
     this.sortieLoadingOverlay = document.getElementById('sortie-loading-overlay');
     this.sortieLoadingTitle = document.getElementById('sortie-loading-title');
     this.sortieLoadingBar = document.getElementById('sortie-loading-bar');
@@ -458,29 +466,29 @@ export class GameEngine {
       this.hangarGroup.add(shade, bulb);
     }
 
-    // Neutral, even hangar floodlighting (grey stage) so only the UI carries saturated blue
-    const hemi = new THREE.HemisphereLight(0xc9ccd0, 0x26282a, 0.95);
+    // Cool steel-blue smoky hangar atmosphere (AC7 volumetric contrast between ceiling haze & concrete apron)
+    const hemi = new THREE.HemisphereLight(0x6ba4d9, 0x1a2634, 0.9);
     this.hangarGroup.add(hemi);
 
-    // Broad overhead floodlight to reveal the concrete texture across the whole floor
-    const flood = new THREE.DirectionalLight(0xeceae4, 0.9);
+    // Broad cool overhead fill to reveal weathered concrete slabs
+    const flood = new THREE.DirectionalLight(0x9ecbff, 0.65);
     flood.position.set(6, 30, 14);
     flood.target.position.set(0, 0, 0);
     this.hangarGroup.add(flood, flood.target);
 
-    // Focused overhead-front SpotLight (penumbra 0.75) giving a soft pool on the aircraft, never blown-out
-    const heroSpot = new THREE.SpotLight(0xf6f5f0, 210, 80, Math.PI / 5.0, 0.75, 1.45);
-    heroSpot.position.set(4.5, 19.5, 11.5);
-    heroSpot.target.position.set(0, 2.5, 0.2);
-    this.hangarGroup.add(heroSpot, heroSpot.target);
+    // Dual light-blue overhead SpotLights (#8cc8ff) from upper hangar windows focusing on the central fighter
+    const heroSpotLeft = new THREE.SpotLight(0x8cc8ff, 230, 85, Math.PI / 5.2, 0.78, 1.4);
+    heroSpotLeft.position.set(-8.5, 19.5, 9.5);
+    heroSpotLeft.target.position.set(0, 2.2, 0.0);
+    this.hangarGroup.add(heroSpotLeft, heroSpotLeft.target);
 
-    // Gentle neutral front accent for metallic aircraft/missile details
-    const frontFill = new THREE.PointLight(0xf4f2ec, 22, 38, 1.55);
-    frontFill.position.set(9.5, 4.8, 10.5);
-    this.hangarGroup.add(frontFill);
+    const heroSpotRight = new THREE.SpotLight(0x8cc8ff, 210, 85, Math.PI / 5.2, 0.78, 1.4);
+    heroSpotRight.position.set(9.5, 19.5, 11.5);
+    heroSpotRight.target.position.set(0, 2.2, 0.2);
+    this.hangarGroup.add(heroSpotRight, heroSpotRight.target);
 
-    // Soft neutral rim light from behind-left to separate the silhouette from the floor
-    const backRim = new THREE.PointLight(0xdfe3e8, 40, 52, 1.45);
+    // Crisp rim accent from behind-left to carve the jet silhouette out of the smoky steel-blue fog
+    const backRim = new THREE.PointLight(0x7abaff, 48, 56, 1.45);
     backRim.position.set(-12, 7.2, -11);
     this.hangarGroup.add(backRim);
   }
@@ -488,10 +496,10 @@ export class GameEngine {
   private setColorGradingMode(mode: 'hangar' | 'flight'): void {
     const u = this.gradingPass.uniforms;
     if (mode === 'hangar') {
-      // Strongly desaturated, neutral grey stage: the saturated blue UI becomes the only color accent
-      u.uSaturation.value = 0.42;
-      (u.uShadowTint.value as THREE.Color).set('#1a1c1e');
-      (u.uHighlightTint.value as THREE.Color).set('#f4f6f8');
+      // Smoky steel-blue Hangar cinematography (AC7)
+      u.uSaturation.value = 0.78;
+      (u.uShadowTint.value as THREE.Color).set('#0d1926');
+      (u.uHighlightTint.value as THREE.Color).set('#dceeff');
     } else {
       u.uSaturation.value = 0.88;
       (u.uShadowTint.value as THREE.Color).set('#101E2E');
@@ -502,11 +510,12 @@ export class GameEngine {
   private enterHangarMode(): void {
     this.hangarGroup.visible = true;
     if (this.level) this.level.levelGroup.visible = false;
-    this.scene.background = new THREE.Color(0x1c1e20);
-    this.scene.fog = new THREE.FogExp2(0x1c1e20, 0.016);
-    this.renderer.toneMappingExposure = 0.8;
+    this.scene.background = new THREE.Color(0x0d1926);
+    this.scene.fog = new THREE.FogExp2(0x16283d, 0.018);
+    this.renderer.toneMappingExposure = 0.82;
     this.setColorGradingMode('hangar');
     this.player.reset(new THREE.Vector3(0, 2.55, 0));
+    this.player.setLandingGearDeployed(true);
     this.player.mesh.visible = true;
     this.camera.fov = 68;
     this.camera.updateProjectionMatrix();
@@ -534,16 +543,21 @@ export class GameEngine {
       this.level.playerStartYaw,
       this.level.playerInitialThrottle
     );
+    this.player.setLandingGearDeployed(false);
     this.player.mesh.visible = true;
     this.player.updateChaseCamera(this.camera, 1);
   }
 
   private getEnemyAircraftKey(): AircraftModelKey {
-    return this.selectedPlayerAircraft === 'douglas_a26' ? 'soviet_plane' : 'douglas_a26';
+    // Keep propeller aircraft as legacy enemies in Mission 01; modern jets in Mission 02
+    if (this.selectedMissionId === 'mission_02') {
+      return this.selectedPlayerAircraft === 'su33' ? 'fa18f' : 'su33';
+    }
+    return 'soviet_plane';
   }
 
   private prewarmPlayerAircraftCache(): void {
-    const keys: AircraftModelKey[] = ['douglas_a26', 'soviet_plane'];
+    const keys: PlayerJetModelKey[] = ['f16c', 'fa18f', 'su33'];
     for (const key of keys) {
       const mesh =
         this.assets.getModel(key) ??
@@ -581,7 +595,7 @@ export class GameEngine {
     this.player.attachTrailsToScene(this.scene);
   }
 
-  private selectPlayerAircraft(aircraft: AircraftModelKey): void {
+  private selectPlayerAircraft(aircraft: PlayerJetModelKey): void {
     if (this.selectedPlayerAircraft === aircraft) return;
     this.selectedPlayerAircraft = aircraft;
     if (!this.initialized) return;
@@ -626,6 +640,7 @@ export class GameEngine {
       this.level.playerStartYaw,
       this.level.playerInitialThrottle
     );
+    this.player.setLandingGearDeployed(false);
     this.player.mesh.visible = true;
     this.player.updateChaseCamera(this.camera, 1);
   }
@@ -697,17 +712,25 @@ export class GameEngine {
       this.hud.setVisible(false);
       this.cinematicOverlay?.classList.add('hidden');
 
-      // 1. Show loading screen immediately and let the browser paint it
-      this.showSortieLoading(missionTitle, 'LOADING MISSION ASSETS...', 20);
+      // 1. Show AC7 Mission Title Card (2.5s blurred dotted grid + cyan flare) while loading & compiling GPU shaders
+      const cardStart = performance.now();
+      const briefMeta = MISSION_BRIEFING_DATA[this.selectedMissionId];
+      if (!isRestart && this.missionTitleCard) {
+        if (this.titleCardCodeEl) this.titleCardCodeEl.textContent = briefMeta.code;
+        if (this.titleCardNameEl) this.titleCardNameEl.textContent = briefMeta.subtitle;
+        this.missionTitleCard.classList.remove('hidden');
+      } else {
+        this.showSortieLoading(missionTitle, 'LOADING MISSION ASSETS...', 20);
+      }
       await this.waitFrames(2);
 
       if (this.selectedMissionId === 'mission_02') {
-        this.showSortieLoading(missionTitle, 'DEPLOYING NAVAL FLEET MODELS...', 42);
+        if (isRestart) this.showSortieLoading(missionTitle, 'DEPLOYING NAVAL FLEET MODELS...', 42);
         await this.assets.preloadNavalModels();
       }
 
-      // 2. Build level & reset runtime state while still behind loading overlay
-      this.showSortieLoading(missionTitle, 'BUILDING COMBAT SECTOR...', 68);
+      // 2. Build level & reset runtime state while still behind title card / loading overlay
+      if (isRestart) this.showSortieLoading(missionTitle, 'BUILDING COMBAT SECTOR...', 68);
       await this.waitFrames(1);
 
       this.victorySlowMoTimer = 0;
@@ -724,16 +747,48 @@ export class GameEngine {
       this.loadLevel();
       this.enterFlightMode();
 
-      // 3. Pre-compile WebGL shaders & upload GPU textures BEFORE flight & radio begin
-      this.showSortieLoading(missionTitle, 'COMPILING SHADERS & AVIONICS...', 90);
+      // Snap flight camera & pre-populate HUD BEFORE compiling shaders and hiding the title card
+      this.player.updateChaseCamera(this.camera, 1);
+      this.weapons.updateTargeting(this.player, this.level.enemies);
+
+      // 3. Pre-compile WebGL shaders & upload GPU textures from the actual flight camera at altitude
+      if (isRestart) this.showSortieLoading(missionTitle, 'COMPILING SHADERS & AVIONICS...', 90);
       await this.waitFrames(1);
       this.renderer.compile(this.scene, this.camera);
       this.composer.render();
       await this.waitFrames(2);
 
-      // 4. Everything is hot & smooth — reveal flight, start audio fade-in and AWACS radio!
-      this.showSortieLoading(missionTitle, 'ALL SYSTEMS GREEN // LAUNCHING', 100);
+      // Hold the AC7 Mission Title Card for a full 2.5s total presentation before entering flight
+      if (!isRestart && this.missionTitleCard) {
+        const elapsedMs = performance.now() - cardStart;
+        const remainMs = Math.max(0, 2500 - elapsedMs);
+        if (remainMs > 0) {
+          await new Promise<void>((r) => window.setTimeout(r, remainMs));
+        }
+      }
+
+      // 4. Everything is hot & rendered at spawn altitude — populate HUD, reveal flight, then start AWACS radio!
+      if (isRestart) this.showSortieLoading(missionTitle, 'ALL SYSTEMS GREEN // LAUNCHING', 100);
       this.mission.reset(true, this.selectedMissionId);
+      this.player.updateChaseCamera(this.camera, 1);
+      const { stats: initialStats } = this.mission.update(
+        0,
+        this.level.enemies,
+        1000,
+        this.player.getTelemetry().speedKnots
+      );
+      this.hud.update({
+        player: this.player,
+        camera: this.camera,
+        enemies: this.level.enemies,
+        weapons: this.weapons,
+        agl: 1000,
+        pullUpWarning: false,
+        missileIncoming: false,
+        stats: initialStats,
+      });
+      this.composer.render();
+      this.missionTitleCard?.classList.add('hidden');
       this.input.setFlightActive(true, this.canvas);
       this.hud.setVisible(true);
       this.menu.syncState(this.mission.state);
@@ -778,6 +833,7 @@ export class GameEngine {
         this.hud.showBanner('DEV TEST // ENGAGE ALL TARGETS', 2200);
       }
     } finally {
+      this.missionTitleCard?.classList.add('hidden');
       this.hideSortieLoading();
       this.isDeployingSortie = false;
     }
@@ -839,19 +895,18 @@ export class GameEngine {
 
     if (this.mission.state === 'playing') {
       this.updatePlaying(dt, flightInput);
-    } else if (this.mission.state === 'briefing') {
-      // Elevated 3/4 front camera looking down so the grey concrete floor becomes the backdrop (AC7 style)
-      const sway = Math.sin(now * 0.00024) * 0.22;
-      const baseAngle = 0.58 + sway; // ~33 deg off the nose (+Z)
-      const dist = 17.2;
+    } else if (this.mission.state === 'briefing' && !this.isDeployingSortie) {
+      // Closer, lower AC7-style 3/4 front hero camera so the fighter fills the center frame with strong presence
+      const sway = Math.sin(now * 0.00024) * 0.2;
+      const baseAngle = 0.56 + sway; // ~32 deg off the nose (+Z)
+      const dist = 13.8;
       this.camera.position.set(
         Math.sin(baseAngle) * dist,
-        6.8 + Math.sin(now * 0.00018) * 0.3,
+        5.2 + Math.sin(now * 0.00018) * 0.25,
         Math.cos(baseAngle) * dist
       );
       this.camera.up.set(0, 1, 0);
-      // Look target offset to the camera's right & lower so the aircraft sits up-left, clear of the spec panels
-      this.camera.lookAt(2.3, 1.7, -0.9);
+      this.camera.lookAt(1.2, 1.4, -0.5);
     } else if (this.mission.state === 'victory') {
       if (this.victorySlowMoTimer > 0) {
         // Dramatic 1.5s slow-motion (0.35x) on final kill before MISSION ACCOMPLISHED banner
@@ -871,7 +926,7 @@ export class GameEngine {
               (pos) => this.particles.spawnSmokePuff(pos, 0.95, 0.72),
               (pos) => {
                 this.particles.spawnExplosion(pos, 1.9);
-                this.audio.playExplosion(1.0);
+                this.audio.playExplosion(1.0, pos);
               }
             );
           }
@@ -1064,6 +1119,11 @@ export class GameEngine {
     }
 
     // Weapons & targeting
+    if (flightInput.switchWeapon !== 0) {
+      const targetSlot = flightInput.switchWeapon === 3 ? undefined : flightInput.switchWeapon;
+      const switched = this.weapons.switchWeapon(targetSlot);
+      this.hud.showWeaponSwitch(`WEAPON${switched.slot} ${switched.name}`, 1200);
+    }
     if (flightInput.cycleTarget) {
       this.weapons.cycleTarget(this.player, this.level.enemies);
     }
@@ -1111,7 +1171,7 @@ export class GameEngine {
       } else if (enemy instanceof GroundTarget) {
         enemy.startDestruction((pos, scale, delaySec) => {
           this.particles.scheduleExplosion(pos, scale, delaySec, () => {
-            this.audio.playExplosion(0.82);
+            this.audio.playExplosion(0.82, pos);
           });
         });
       } else {
@@ -1122,20 +1182,29 @@ export class GameEngine {
         this.mission.firstKillAnnounced = true;
       }
 
-      // FUEL_TANK chain-reaction splash damage (150 DMG in 120m radius to nearby ground targets)
-      if (enemy instanceof GroundTarget && enemy.splashRadius > 0) {
-        this.particles.spawnExplosion(enemy.position, 2.3);
+      // FUEL_TANK chain-reaction splash damage (150 DMG in 130m radius to nearby ground targets & adjacent fuel tanks!)
+      // Also: if ANY ground target explodes within 75m of a FUEL_TANK, ignite that fuel tank too!
+      if (enemy instanceof GroundTarget) {
+        const isFuel = enemy.splashRadius > 0;
+        const radius = isFuel ? Math.max(enemy.splashRadius, 130) : 75;
+        const dmg = isFuel ? enemy.splashDamage : 90;
+        if (isFuel) {
+          this.particles.spawnExplosion(enemy.position, 2.3);
+          this.audio.playExplosion(1.05, enemy.position);
+        }
         for (const other of this.level.groundTargets) {
           if (!other.isAlive || other.id === enemy.id) continue;
-          if (other.position.distanceTo(enemy.position) <= enemy.splashRadius) {
-            const chainKilled = other.takeDamage(enemy.splashDamage);
-            this.particles.spawnExplosion(other.position, chainKilled ? 1.8 : 1.1);
+          if (!isFuel && other.targetType !== 'FUEL_TANK') continue;
+          if (other.position.distanceTo(enemy.position) <= radius) {
+            const chainKilled = other.takeDamage(dmg);
+            this.particles.spawnExplosion(other.position, chainKilled ? 1.85 : 1.1);
+            this.audio.playExplosion(chainKilled ? 0.9 : 0.6, other.position);
             if (chainKilled) {
               handleEnemyDestroyed(other, 'CHAIN');
             }
           }
         }
-        if (this.fuelRadioCooldown <= 0) {
+        if (isFuel && this.fuelRadioCooldown <= 0) {
           this.fuelRadioCooldown = 14;
           this.audio.queueAwacsRadio('awacs_m01_fuel_depot', (dur) =>
             this.hud.showRadio(
@@ -1195,10 +1264,15 @@ export class GameEngine {
         } else {
           this.audio.playVoice('aircraft_damaged', 0.92);
         }
-      }
+      },
+      this.level.getTerrainHeight
     );
 
-    const terrainCheck = this.collision.checkTerrain(this.player, this.level.terrainObjects);
+    const terrainCheck = this.collision.checkTerrain(
+      this.player,
+      this.level.terrainObjects,
+      this.level.getTerrainHeight
+    );
     const hitBuilding = this.collision.checkStructureCollision(
       this.player,
       this.level.structureColliders,
@@ -1208,7 +1282,7 @@ export class GameEngine {
       this.player.takeDamage(this.player.maxHp);
       this.player.mesh.visible = false;
       this.particles.spawnExplosion(this.player.position, 2.4);
-      this.audio.playExplosion(1.2);
+      this.audio.playExplosion(1.2, this.player.position);
       this.audio.setPaused(true);
       this.audio.playVoice('aircraft_lost', 0.95);
       this.mission.triggerDefeat();
@@ -1470,7 +1544,7 @@ export class GameEngine {
         .clone()
         .add(new THREE.Vector3(offsetX, 18 + Math.random() * 14, offsetZ));
       this.particles.spawnExplosion(boomPos, 2.2 + Math.random() * 0.9);
-      this.audio.playExplosion(0.95);
+      this.audio.playExplosion(0.95, boomPos);
     }
   }
 
@@ -1481,8 +1555,8 @@ export class GameEngine {
     this.level.updateEnvironment?.(dt, this.mission.elapsedSeconds + this.victoryTimer);
     this.updateCarrierSinking(dt);
 
-    // Smooth autopilot victory cruise: gently level wings, slight heroic climb & fly forward
-    this.player.spinPropellers(dt, 0.72);
+    // Smooth autopilot victory cruise: gently level wings, slight heroic climb & live afterburner plume
+    this.player.spinPropellers(dt, 0.86);
     const fwd = this.player.getForward();
     const targetForward = new THREE.Vector3(fwd.x, Math.max(0.08, Math.min(0.22, fwd.y + 0.05)), fwd.z).normalize();
     const lookMatrix = new THREE.Matrix4().lookAt(
